@@ -1,8 +1,16 @@
-"""Read-only reconciliation against an existing osu_index_*.json scan cache."""
+"""Read-only reconciliation against an existing osu_index_*.json scan cache.
+
+Deltas are simulated minus recorded. The .osr header supplies totals, not
+per-object results. Candidate events are investigation leads, never labels.
+"""
 import argparse
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
+from contextlib import ExitStack
+from functools import lru_cache
+from itertools import islice
+from multiprocessing import Pool
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -11,45 +19,146 @@ from om_renderer.beatmap import parse_beatmap
 from om_renderer.replay import parse_replay
 
 
+V2 = 1 << 29
+cached_map = lru_cache(maxsize=8)(parse_beatmap)
+
+
+def candidates(result, delta, limit):
+    """Rank by observed break, excess judgement type and timing boundary."""
+    windows = result.windows
+    edges = (windows.w_max, windows.w_300, windows.w_200, windows.w_100, windows.w_50)
+    leads = []
+    for ev in result.hit_events:
+        key = {"300g": "geki", "200": "katu"}.get(ev.judgement, ev.judgement)
+        reasons = []
+        if ev.combo_break:
+            reasons.append("simulated_break")
+        if ev.is_hold_tail and result.object_states[ev.object_index].dropped_early:
+            reasons.append("early_release")
+        if delta.get(key, 0) > 0:
+            reasons.append("excess_category")
+        if not ev.is_hold_tail or result.replay.mods & V2:
+            scale = 1.5 if ev.is_hold_tail else 1
+            if any(abs(abs(ev.offset_ms) - edge * scale) <= 1 for edge in edges):
+                reasons.append("within_1ms_of_window")
+        if not reasons or reasons == ["excess_category"]:
+            continue
+        leads.append((len(reasons) + 2 * ev.combo_break, {
+            "time_ms": ev.time, "object_ms": ev.object_time, "column": ev.column + 1,
+            "object_index": ev.object_index, "offset_ms": ev.offset_ms, "judgement": key,
+            "part": "tail" if ev.is_hold_tail else "head" if ev.is_hold_head else "tap",
+            "combo": ev.combo, "reasons": reasons,
+        }))
+    leads.sort(key=lambda pair: -pair[0])
+    return [event for _, event in leads[:limit]]
+
+
+def check(task):
+    path, row, map_path, limit = task
+    simulator.rosu = None  # PP is unrelated to judgement / score checks.
+    record = dict(path=path, beatmap_hash=row["beatmap_hash"], mods=row["mods_text"])
+    if not map_path:
+        return dict(record, skip="map_not_indexed")
+    try:
+        chart = cached_map(map_path)
+        replay = parse_replay(path)
+    except Exception as exc:
+        return dict(record, skip="unreadable", error=str(exc))
+    record.update(replay_hash=replay.replay_hash, version=replay.game_version)
+    if chart.md5 != replay.beatmap_hash:
+        return dict(record, skip="hash_mismatch")
+    if not replay.frames:
+        return dict(record, skip="empty_frames")
+    if replay.mods != row["mods"] or replay.mode != 3:
+        return dict(record, skip="stale_header")
+    result = simulator.simulate_replay(chart, replay)
+    hits = replay.to_summary()["hits"]
+    delta = {k: result.final_counts[k] - v for k, v in hits.items()}
+    combo = result.final_max_combo - replay.max_combo
+    score = result.final_score - replay.score
+    exact = not (any(delta.values()) or combo or score)
+    record.update(hits=hits, hit_delta=delta, max_combo=replay.max_combo, combo_delta=combo,
+                  score=replay.score, score_delta=score, exact=exact)
+    if not exact and limit:
+        record.update(od=chart.overall_difficulty, windows=vars(result.windows),
+                      candidates=candidates(result, delta, limit))
+    return record
+
+
+def summarize(counts, record):
+    if "skip" in record:
+        counts["skipped"] += 1
+        counts[record["skip"]] += 1
+        return
+    delta = record["hit_delta"]
+    counts["tested"] += 1
+    counts["hits_exact"] += not any(delta.values())
+    counts["combo_exact"] += record["combo_delta"] == 0
+    counts["score_exact"] += record["score_delta"] == 0
+    counts["all_exact"] += record["exact"]
+    counts["abs_score_error"] += abs(record["score_delta"])
+    counts["hit_differences"] += sum(map(abs, delta.values()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("index", type=Path)
-    parser.add_argument("--limit", type=int, default=20, help="Replays per mod set")
-    parser.add_argument("--mods", nargs="+", default=["NM", "V2"])
+    parser.add_argument("--limit", type=int, help="Per mod set, default 20 or unlimited with --all-*")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mods", nargs="+")
+    mode.add_argument("--all-v2", action="store_true")
+    mode.add_argument("--all-v1", action="store_true")
+    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--report", type=Path, help="New local JSONL file, never overwrites")
+    parser.add_argument("--candidates", type=int, default=8, help="Event leads per mismatch")
     args = parser.parse_args()
+    if args.jobs < 1 or args.candidates < 0 or (args.limit is not None and args.limit < 1):
+        parser.error("jobs and limit must be positive, candidates must be nonnegative")
+    if args.report and args.report.resolve().is_relative_to(Path(r"G:\#osu").resolve()):
+        parser.error("Choose a report path outside the osu! library")
+    full = args.all_v1 or args.all_v2
+    limit = args.limit if args.limit else (None if full else 20)
     data = json.loads(args.index.read_text(encoding="utf-8"))
-    simulator.rosu = None  # PP is unrelated to judgement / score checks.
-    for mod in args.mods:
-        counts = Counter()
-        for entry in data["replays_files"].values():
-            row = entry.get("d")
-            if not row or row["mods_text"] != mod:
-                continue
-            beatmap = data["db_beatmaps"].get(row["beatmap_hash"])
-            if not beatmap:
-                continue
-            try:
-                chart = parse_beatmap(beatmap["path"])
-                replay = parse_replay(row["path"])
-            except (OSError, ValueError):
-                counts["unreadable"] += 1
-                continue
-            if not replay.frames or chart.md5 != replay.beatmap_hash:
-                counts["skipped"] += 1
-                continue
-            result = simulator.simulate_replay(chart, replay)
-            hits = replay.to_summary()["hits"]
-            counts["tested"] += 1
-            counts["hits_exact"] += result.final_counts == hits
-            counts["combo_exact"] += result.final_max_combo == replay.max_combo
-            counts["score_exact"] += result.final_score == replay.score
-            counts["abs_score_error"] += abs(result.final_score - replay.score)
-            counts["hit_differences"] += sum(abs(v - hits[k]) for k, v in result.final_counts.items())
-            if counts["tested"] >= args.limit:
-                break
-        print(mod, dict(counts), flush=True)
-        if not counts["tested"]:
-            raise SystemExit("No matching replays")
+    groups = defaultdict(list)
+    missing = 0
+    for path, entry in data["replays_files"].items():
+        row = entry.get("d")
+        if not row:
+            missing += 1
+            continue
+        if full and bool(row["mods"] & V2) != args.all_v2:
+            continue
+        chart = data["db_beatmaps"].get(row["beatmap_hash"])
+        groups[row["mods_text"]].append((path, row, chart and chart["path"],
+                                         args.candidates if args.report else 0))
+    print("Unclassified index entries without headers:", missing, flush=True)
+    total = Counter()
+    with ExitStack() as stack:
+        report = stack.enter_context(args.report.open("x", encoding="utf-8")) if args.report else None
+        pool = stack.enter_context(Pool(args.jobs)) if args.jobs > 1 else None
+        for mod in (list(groups) if full else args.mods or ["NM", "V2"]):
+            counts = Counter()
+            tasks = iter(groups[mod])
+            while limit is None or counts["tested"] < limit:
+                batch = list(islice(tasks, limit - counts["tested"] if limit else 512))
+                if not batch:
+                    break
+                results = pool.imap(check, batch, chunksize=2) if pool else map(check, batch)
+                for record in results:
+                    summarize(counts, record)
+                    if report:
+                        report.write(json.dumps(record, ensure_ascii=False) + "\n")
+                if report:
+                    report.flush()
+                if limit is None and len(batch) == 512:
+                    print(mod, "processed", counts["tested"] + counts["skipped"], flush=True)
+            print(mod, dict(counts), flush=True)
+            total.update(counts)
+            if not counts["tested"] and not full:
+                raise SystemExit("No matching replays")
+    print("Total", dict(total), flush=True)
+    if not total["tested"]:
+        raise SystemExit("No matching replays")
 
 
 if __name__ == "__main__":
