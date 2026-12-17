@@ -1,0 +1,54 @@
+import math
+import unittest
+from unittest.mock import patch
+
+from om_renderer.beatmap import Beatmap, HitObject
+from om_renderer.replay import ReplayData, ReplayFrame
+from om_renderer.simulator import compute_hit_windows, simulate_replay
+
+V2 = 1 << 29
+
+
+def simulate(mods, objects, edges):
+    chart = Beatmap(path="", md5="", hit_objects=objects, overall_difficulty=7)
+    replay = ReplayData(
+        path="", mode=3, game_version=0, beatmap_hash="", username="", replay_hash="",
+        count_300=0, count_100=0, count_50=0, count_geki=0, count_katu=0, count_miss=0,
+        score=0, max_combo=0, perfect=False, mods=mods, timestamp="",
+        frames=[ReplayFrame(t, mask) for t, mask in edges],
+    )
+    with patch("om_renderer.simulator.rosu", None):
+        return simulate_replay(chart, replay)
+
+
+class ScoreTests(unittest.TestCase):
+    def test_windows(self):
+        self.assertEqual(compute_hit_windows(7, V2).w_max, 17)
+        self.assertEqual(compute_hit_windows(5, V2).w_max, 19)
+        self.assertEqual(compute_hit_windows(0, V2).w_max, 22)
+        self.assertEqual(compute_hit_windows(6, 0).w_max, 16)
+        self.assertEqual(compute_hit_windows(6, V2 | 64).w_max, 27)
+
+    def test_hold(self):
+        chart = [HitObject(0, 0, 100, 450, True)]
+        edges = [(100, 1), (450, 0)]
+        v1 = simulate(0, chart, edges)
+        self.assertEqual(v1.final_score, 1_000_000)
+        self.assertEqual(v1.state_at(299)["combo"], 1)
+        self.assertEqual(v1.state_at(301)["combo"], 2)
+        self.assertEqual(v1.combo_segments, [4])
+        self.assertIsNone(v1.combo_score)
+        v2 = simulate(V2, chart, edges)
+        self.assertEqual(v2.combo_segments, [2])
+        self.assertEqual(v2.final_score, 1_000_000)
+        self.assertEqual(v2.combo_score, 200_000)
+        self.assertEqual(v2.hit_events[0].score, 500_000)
+
+    def test_miss_and_recovery(self):
+        chart = [HitObject(i, 0, t, t, False) for i, t in enumerate([100, 500, 900])]
+        result = simulate(V2, chart, [(100, 1), (120, 0), (900, 1)])
+        self.assertEqual(result.combo_segments, [1, 1])
+        self.assertTrue(result.hit_events[1].combo_break)
+        combo = 200_000 * math.log(4) / math.log(12)
+        self.assertEqual(result.combo_score, round(combo))
+        self.assertEqual(result.final_score, round(combo + 800_000 * (2 / 3) ** (2 + 4 / 3)))

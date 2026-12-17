@@ -86,32 +86,33 @@ def compute_hit_windows(od: float, mods: int) -> HitWindows:
     is_hr = bool(mods & (1 << 4))
     is_v2 = bool(mods & (1 << 29))
 
-    # osu!mania stable OD windows
-    w_max = 16.0 if not is_v2 else 16.5
-    w_300 = 64.0 - 3.0 * od
-    w_200 = 97.0 - 3.0 * od
-    w_100 = 127.0 - 3.0 * od
-    w_50 = 151.0 - 3.0 * od
-    w_miss = 188.0 - 3.0 * od
-
+    # ppy/osu ManiaHitWindows.cs (native mania). Stable operates on
+    # integer windows before applying the 1.5x LN release allowance.
+    perfect = 16.0
+    if is_v2:
+        perfect = 19.4 - (od - 5) * (0.6 if od < 5 else 1.1)
+    scale = clock_rate_from_mods(mods)
     if is_ez:
-        scale = 1.4
-        w_max *= scale
-        w_300 *= scale
-        w_200 *= scale
-        w_100 *= scale
-        w_50 *= scale
-        w_miss *= scale
+        scale *= 1.4
     elif is_hr:
-        scale = 1.0 / 1.4
-        w_max *= scale
-        w_300 *= scale
-        w_200 *= scale
-        w_100 *= scale
-        w_50 *= scale
-        w_miss *= scale
+        scale /= 1.4
+    base = [perfect] + [v - 3 * od for v in (64, 97, 127, 151, 188)]
+    return HitWindows(*(math.floor(v * scale) for v in base))
 
-    return HitWindows(w_max, w_300, w_200, w_100, w_50, w_miss)
+
+# https://osu.ppy.sh/community/forums/topics/466617
+# Log base cancels when dividing by the perfect play's combo weight.
+# A one-hit segment has the same weight per hit as a two-hit segment
+# (checked against stable replays with one isolated combo break).
+_COMBO_WEIGHTS = (0.0,) + tuple(math.log(max(2, i)) for i in range(1, 401))
+
+
+def _combo_weight(combo: int) -> float:
+    return _COMBO_WEIGHTS[min(combo, 400)]
+
+
+def _maximum_weight(count: int) -> float:
+    return sum(_COMBO_WEIGHTS[:count + 1]) + max(0, count - 400) * _COMBO_WEIGHTS[400]
 
 
 def _combine_ln_judgement(head_err: float, tail_err: float, windows: HitWindows) -> str:
@@ -142,6 +143,7 @@ class HitEvent:
     judgement: str        # 300g / 300 / 200 / 100 / 50 / miss
     is_hold_head: bool = False
     is_hold_tail: bool = False
+    combo_break: bool = False
     # Cumulative state right after this event:
     score: int = 0
     combo: int = 0
@@ -194,6 +196,10 @@ class SimulationResult:
     final_counts: Dict[str, int]
     final_grade: str
     final_ur: float
+    combo_ticks: List[float] = field(default_factory=list)
+    combo_segments: List[int] = field(default_factory=list)
+    combo_score: Optional[int] = None
+    combo_score_max: Optional[int] = None
     # Precomputed hit error samples for scatter plot / hit error bar
     hit_error_points: List[Dict[str, Any]] = field(default_factory=list)
     hp_curve: List[Tuple[float, float]] = field(default_factory=list)
@@ -300,6 +306,11 @@ class SimulationResult:
             pp_cur = ev.pp_current
             pp_fc = ev.pp_fc
             last_ev = ev
+
+        if self.combo_ticks:
+            before = bisect.bisect_right(self.combo_ticks, last_ev.time) if last_ev else 0
+            combo += bisect.bisect_right(self.combo_ticks, time_ms) - before
+            max_combo = max(max_combo, combo)
 
         # Smooth HP from replay life_bar if available (O(log N))
         if self.hp_curve_times:
@@ -497,6 +508,9 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     for o in eff_objects:
         objects_by_col[o.column].append(o)
 
+    # Matching is asymmetric. Stable replay data puts late expiry near
+    # the 100 window, while early presses can still consume a miss.
+    late_limit = windows.w_100
     for col in range(key_count):
         col_objs = objects_by_col[col]
         col_edges = edges[col]
@@ -511,10 +525,10 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             while edge_idx < n_edges and col_edges[edge_idx][0] < obj.time - windows.w_miss:
                 edge_idx += 1
 
-            # Find first key-down within [obj.time - w_miss, obj.time + w_miss]
+            # Find first key-down within [obj.time - w_miss, obj.time + late_limit]
             hit_press_time: Optional[float] = None
             scan = edge_idx
-            while scan < n_edges and col_edges[scan][0] <= obj.time + windows.w_miss:
+            while scan < n_edges and col_edges[scan][0] <= obj.time + late_limit:
                 t_ev, is_down = col_edges[scan]
                 if is_down:
                     hit_press_time = t_ev
@@ -527,21 +541,21 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                 st.head_missed = True
                 st.final_judgement = JUDGEMENT_MISS
                 raw_events.append(HitEvent(
-                    time=obj.time + windows.w_50,
+                    time=obj.time + late_limit,
                     object_index=obj.index,
                     object_time=obj.time,
                     column=col,
-                    offset_ms=windows.w_miss,
+                    offset_ms=late_limit,
                     judgement=JUDGEMENT_MISS,
                     is_hold_head=obj.is_hold,
                 ))
                 if obj.is_hold and is_v2:
                     raw_events.append(HitEvent(
-                        time=obj.end_time + windows.w_50,
+                        time=obj.end_time + late_limit,
                         object_index=obj.index,
                         object_time=obj.end_time,
                         column=col,
-                        offset_ms=windows.w_miss,
+                        offset_ms=late_limit,
                         judgement=JUDGEMENT_MISS,
                         is_hold_tail=True,
                     ))
@@ -598,7 +612,9 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     st.tail_end_time = effective_rel
                     st.dropped_early = tail_err < -windows.w_50
 
-                    if abs_tail <= windows.w_max * 1.5:
+                    if rel_time >= obj.end_time + release_limit:
+                        jt = JUDGEMENT_MISS
+                    elif abs_tail <= windows.w_max * 1.5:
                         jt = JUDGEMENT_MAX
                     elif abs_tail <= windows.w_300 * 1.5:
                         jt = JUDGEMENT_300
@@ -607,7 +623,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     elif (tail_err < 0 and abs_tail <= windows.w_50) or (tail_err >= 0 and tail_err <= windows.w_100 * 1.5):
                         jt = JUDGEMENT_100
                     else:
-                        # ScoreV2 LN bad (early drop or late release/over-hold): 50 + combo break
+                        # Early drops or poor releases break combo before the 50.
                         jt = JUDGEMENT_50
 
                     st.final_judgement = jt
@@ -672,6 +688,23 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     max_score = 1_000_000.0
     bonus = 100.0
     score_acc = 0.0
+    segments = []
+    weighted_hits = 0.0
+    combo_points = 0.0
+    if is_v2:
+        mod_mult = score_multiplier_from_mods(mods & ~1)  # NF has no V2 penalty
+        max_weight = _maximum_weight(total_judgements)
+    ticks = []
+    if not is_v2:
+        # Each held 100 ms adds combo without an additional judgement.
+        for obj in eff_objects:
+            st = obj_states[obj.index]
+            if obj.is_hold and st.head_hit_time is not None and st.tail_end_time is not None:
+                end = min(st.tail_end_time, obj.end_time)
+                ticks.extend(st.head_hit_time + i * 100 for i in range(
+                    1, int((end - st.head_hit_time) / 100) + 1))
+        ticks.sort()
+    tick_index = 0
     combo = 0
     max_combo = 0
     hp = 1.0
@@ -707,7 +740,17 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     hp_drain = beatmap.hp_drain_rate
 
     for idx_ev, ev in enumerate(raw_events):
+        while tick_index < len(ticks) and ticks[tick_index] <= ev.time:
+            tick_index += 1
+            combo += 1
+            max_combo = max(max_combo, combo)
         j = ev.judgement
+        ev.combo_break = j == JUDGEMENT_MISS or (
+            ev.is_hold_tail and j == JUDGEMENT_50 and (is_v2 or obj_states[ev.object_index].dropped_early))
+        if ev.combo_break:
+            if combo:
+                segments.append(combo)
+            combo = 0
         if j == JUDGEMENT_MAX:
             c_geki += 1
             combo += 1
@@ -726,11 +769,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             hp = max(0.0, hp - 0.01 * (1.0 + hp_drain * 0.05))
         elif j == JUDGEMENT_50:
             c_50 += 1
-            if is_v2 and ev.is_hold_tail:
-                # ScoreV2 LN bad breaks existing combo to 0 before awarding +1 for the 50
-                combo = 1
-            else:
-                combo += 1
+            combo += 1
             hp = max(0.0, hp - 0.03 * (1.0 + hp_drain * 0.08))
         else:
             c_miss += 1
@@ -740,19 +779,27 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
         if combo > max_combo:
             max_combo = combo
 
-        # osu!mania ScoreV1 formula
-        hv = SCOREV1_HIT_VALUE[j]
-        hbv = SCOREV1_HIT_BONUS_VALUE[j]
-        bonus = max(0.0, min(100.0, bonus + SCOREV1_HIT_BONUS[j]))
-        base_part = (max_score * mod_mult * 0.5 / total_judgements) * (hv / 320.0)
-        bonus_part = (max_score * mod_mult * 0.5 / total_judgements) * (hbv * math.sqrt(bonus) / 320.0)
-        score_acc += base_part + bonus_part
-
         total_so_far = c_geki + c_300 + c_katu + c_100 + c_50 + c_miss
         if is_v2:
             acc = 100.0 * (c_geki * 305 + c_300 * 300 + c_katu * 200 + c_100 * 100 + c_50 * 50) / (305.0 * total_so_far)
         else:
             acc = 100.0 * ((c_geki + c_300) * 300 + c_katu * 200 + c_100 * 100 + c_50 * 50) / (300.0 * total_so_far)
+
+        if is_v2:
+            weighted_hits += min(300, SCOREV1_HIT_VALUE[j]) * _combo_weight(combo)
+            ratio = weighted_hits / (300 * max_weight)
+            combo_points = 200_000 * mod_mult * ratio
+            fraction = acc / 100
+            accuracy_points = 800_000 * fraction ** (2 + 2 * fraction) * total_so_far / total_judgements
+            score_acc = combo_points + mod_mult * accuracy_points
+        else:
+            # osu!mania ScoreV1 formula
+            hv = SCOREV1_HIT_VALUE[j]
+            hbv = SCOREV1_HIT_BONUS_VALUE[j]
+            bonus = max(0.0, min(100.0, bonus + SCOREV1_HIT_BONUS[j]))
+            base_part = (max_score * mod_mult * 0.5 / total_judgements) * (hv / 320.0)
+            bonus_part = (max_score * mod_mult * 0.5 / total_judgements) * (hbv * math.sqrt(bonus) / 320.0)
+            score_acc += base_part + bonus_part
 
         if j != JUDGEMENT_MISS:
             offsets_n += 1
@@ -885,6 +932,10 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
         final_accuracy=final_acc,
         final_max_combo=final_max_combo,
         final_counts=final_counts,
+        combo_ticks=ticks,
+        combo_segments=segments + ([combo] if combo else []),
+        combo_score=round(combo_points) if is_v2 else None,
+        combo_score_max=round(200_000 * mod_mult) if is_v2 else None,
         final_grade=final_grade,
         final_ur=final_ur,
         hit_error_points=hit_error_points,
