@@ -1,0 +1,15 @@
+{
+  "id": "judgement-stats",
+  "name": "判定统计",
+  "author": "OM Replay Renderer",
+  "description": "实时统计 300g(MAX)、300、200、100、50、Miss 数量及 MA 比值。",
+  "builtin": true,
+  "order": 2,
+  "default_enabled": true,
+  "default_show_on_results": false,
+  "default_x": 28,
+  "default_y": 164,
+  "default_width": 284,
+  "default_height": 236,
+  "default_opacity": 0.94
+}

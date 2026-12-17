@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="/web/shared/plugin_md3.css" />
+  <style>
+    .top { display: flex; justify-content: space-between; align-items: baseline; }
+    .ur-val { font-size: 32px; font-weight: 800; color: var(--md-primary); line-height: 1.1; }
+    .mean { font-size: 12px; color: var(--md-on-surface-variant); margin-top: 4px; display: flex; justify-content: space-between; }
+    .bar-bg { height: 5px; border-radius: 99px; background: var(--md-surface-high); margin-top: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #69F0AE, #FFD866, #FF6E7A); width: 0%; transition: width 80ms linear; }
+  </style>
+</head>
+<body>
+  <div class="md3-card">
+    <div class="top">
+      <span class="label-sm">Unstable Rate</span>
+      <span class="label-sm mono" id="convUr"></span>
+    </div>
+    <div class="top" style="margin-top:2px;">
+      <span class="ur-val mono" id="urVal">0.00</span>
+      <span class="label-sm">UR</span>
+    </div>
+    <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
+    <div class="mean" id="meanRow">
+      <span>Mean Offset</span>
+      <span class="mono" id="meanVal">0.00 ms</span>
+    </div>
+  </div>
+  <script src="/web/shared/plugin_md3.js"></script>
+  <script>
+    const elUr = document.getElementById('urVal');
+    const elConv = document.getElementById('convUr');
+    const elMean = document.getElementById('meanVal');
+    const elMeanRow = document.getElementById('meanRow');
+    const elBar = document.getElementById('barFill');
+
+    window.connectTosuV2((data, settings) => {
+      const ur = Number(data?.om?.ur ?? data?.play?.unstableRate ?? 0);
+      const mean = Number(data?.om?.meanOffset ?? 0);
+      const rate = Number(data?.om?.clockRate ?? 1.0);
+      elUr.textContent = ur.toFixed(2);
+      elBar.style.width = Math.min(100, (ur / 220) * 100).toFixed(1) + '%';
+
+      if (settings.showConverted !== false && Math.abs(rate - 1.0) > 0.01) {
+        elConv.textContent = `cv. ${(ur / rate).toFixed(2)}`;
+      } else {
+        elConv.textContent = '';
+      }
+      elMeanRow.style.display = settings.showMeanOffset !== false ? 'flex' : 'none';
+      const sign = mean >= 0 ? '+' : '';
+      const dir = Math.abs(mean) < 0.5 ? 'On' : (mean < 0 ? 'Early' : 'Late');
+      elMean.textContent = `${sign}${mean.toFixed(2)} ms (${dir})`;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "id": "mod-display",
+  "name": "Mod 显示",
+  "author": "OM Replay Renderer",
+  "description": "显示当前使用的 Mod 列表，支持文字描述、osu!stable 默认图标与皮肤图标（缺失时自动回退至默认图标）。",
+  "builtin": true,
+  "order": 3,
+  "default_enabled": true,
+  "default_show_on_results": true,
+  "default_x": 1590,
+  "default_y": 140,
+  "default_width": 300,
+  "default_height": 84,
+  "default_opacity": 0.96
+}

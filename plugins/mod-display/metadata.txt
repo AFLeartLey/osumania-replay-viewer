@@ -1,0 +1,5 @@
+Name: Mod Display
+Author: OM Replay Renderer
+Resolution: 300x84
+CompatibleWith: tosu
+Description: Displays active osu!mania mods as text badges, osu!stable default icons, or skin icons with automatic fallback.

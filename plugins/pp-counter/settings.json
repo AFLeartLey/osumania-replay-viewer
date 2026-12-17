@@ -1,0 +1,5 @@
+[
+  { "uniqueID": "showFcPp", "type": "checkbox", "title": "显示 FC PP", "value": true },
+  { "uniqueID": "showSsPp", "type": "checkbox", "title": "显示 SS PP", "value": true },
+  { "uniqueID": "decimals", "type": "number", "title": "小数位数", "value": 1, "min": 0, "max": 2, "step": 1 }
+]

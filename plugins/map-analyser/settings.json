@@ -1,0 +1,25 @@
+[
+  {
+    "uniqueID": "starSource",
+    "type": "options",
+    "title": "星数来源",
+    "value": "sunny",
+    "options": [
+      { "value": "sunny", "label": "Sunny SR" },
+      { "value": "official", "label": "osu! 官方 SR" }
+    ]
+  },
+  {
+    "uniqueID": "barMode",
+    "type": "options",
+    "title": "分项展示",
+    "value": "patterns",
+    "options": [
+      { "value": "patterns", "label": "键型分布 (Top 5)" },
+      { "value": "skills", "label": "六维技能评分" },
+      { "value": "both", "label": "键型 + 技能" }
+    ]
+  },
+  { "uniqueID": "alwaysShowLnDan", "type": "checkbox", "title": "始终显示 LN 段位", "value": false },
+  { "uniqueID": "showCurve", "type": "checkbox", "title": "难度曲线", "value": true }
+]

@@ -1,0 +1,5 @@
+Name: PP Counter
+Author: OM Replay Renderer
+Resolution: 270x110
+CompatibleWith: tosu
+Description: Real-time osu!mania PP display (Live PP, FC PP, SS PP) in Material Design 3 style.

@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>osu!mania Replay Renderer</title>
+  <link rel="stylesheet" href="/web/styles/md3.css" />
+</head>
+<body>
+  <!-- Top App Bar -->
+  <header class="app-bar">
+    <div class="brand">
+      <div class="brand-logo mono">OM</div>
+      <div class="brand-title">osu!mania 回放渲染器</div>
+    </div>
+
+    <div class="bar-actions">
+      <div class="theme-swatches">
+        <button class="swatch editable-input" data-color="#6750A4" style="background:#6750A4"></button>
+        <button class="swatch editable-input" data-color="#1976D2" style="background:#1976D2"></button>
+        <button class="swatch editable-input" data-color="#D81B60" style="background:#D81B60"></button>
+        <button class="swatch editable-input" data-color="#00897B" style="background:#00897B"></button>
+        <button class="swatch editable-input" data-color="#EF6C00" style="background:#EF6C00"></button>
+        <input type="color" id="themeColorPicker" class="color-picker-btn editable-input" value="#6750A4">
+      </div>
+      <button id="btnThemeMode" class="btn btn-outlined btn-sm editable-input">浅色</button>
+      <button id="btnCreateDemo" class="btn btn-tonal btn-sm editable-input">测试环境</button>
+      <button id="btnStartRender" class="btn btn-filled" disabled>开始渲染</button>
+      <button id="btnCancelRender" class="btn btn-danger" style="display:none;">取消</button>
+    </div>
+  </header>
+
+  <!-- Render Progress Banner -->
+  <section id="renderBanner" class="render-banner">
+    <div class="render-banner-top">
+      <div style="font-weight:700;" id="renderBannerMsg"></div>
+      <div class="mono" style="font-size:12px;" id="renderBannerMeta"></div>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="renderProgressFill"></div>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Left Column: Live Frame Preview + Beatmap & Replay Info -->
+    <div class="col-left">
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">画面预览</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+              <input type="checkbox" id="toggleDragLayout" class="editable-input" checked> 布局框
+            </label>
+            <button id="btnJumpGameplay" class="btn btn-outlined btn-sm">游玩帧</button>
+            <button id="btnJumpResults" class="btn btn-outlined btn-sm">结果页</button>
+          </div>
+        </div>
+
+        <div class="preview-stage-wrap" id="previewWrap">
+          <img id="previewImg" class="preview-img" style="display:none;" alt="" />
+          <div id="previewEmpty" class="preview-empty">
+            <div style="font-size:14px;font-weight:600;">未加载回放</div>
+          </div>
+          <div id="previewPluginLayer" class="preview-plugin-layer"></div>
+        </div>
+
+        <div class="scrubber-bar">
+          <input type="range" id="previewScrubber" min="0" max="15000" value="5000" step="20" />
+          <span class="mono" id="previewTimeLabel" style="min-width:56px;text-align:right;">0:05.0</span>
+        </div>
+      </section>
+
+      <div class="info-grid">
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">谱面信息</div>
+            <button id="btnChangeBeatmap" class="btn btn-tonal btn-sm editable-input">指定谱面</button>
+          </div>
+          <div class="beatmap-banner">
+            <img id="bmBgImg" style="display:none;" alt="" />
+            <div class="beatmap-banner-text">
+              <div class="beatmap-banner-title" id="bmTitle">未选择谱面</div>
+              <div class="beatmap-banner-meta" id="bmMeta">—</div>
+            </div>
+          </div>
+          <div class="stat-chips" id="bmChips"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">回放信息</div>
+          </div>
+          <div class="replay-header-row">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="repPlayer">未选择回放</div>
+              <div class="card-sub" id="repSub">—</div>
+            </div>
+            <div class="grade-badge mono" id="repGrade">—</div>
+          </div>
+          <div class="stat-chips" id="repChips"></div>
+          <div class="judge-mini-grid" id="repJudgements"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Right Column: Configuration Tabs -->
+    <div class="col-right editable-section">
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="files">目录与回放</button>
+        <button class="tab-btn" data-tab="visual">画面与音效</button>
+        <button class="tab-btn" data-tab="plugins">插件</button>
+        <button class="tab-btn" data-tab="export">导出</button>
+      </nav>
+
+      <!-- TAB 1: osu! Directory & Replays -->
+      <div id="tab-files" class="tab-panel active">
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">osu! 目录</div>
+            <span class="card-sub mono" id="osuScanSummary">未配置</span>
+          </div>
+          <div class="field">
+            <div class="field-row">
+              <input type="text" id="osuDirInput" class="editable-input" placeholder="D:\Games\osu!" />
+              <button id="btnPickOsuDir" class="btn btn-outlined btn-sm editable-input">浏览</button>
+              <button id="btnScanOsu" class="btn btn-filled btn-sm editable-input">扫描</button>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--md-on-surface-var);margin-top:4px;">
+              <input type="checkbox" id="forceSongsScan" class="editable-input"> 忽略 osu!.db
+            </label>
+          </div>
+          <div id="scanProgressBox" class="scan-progress">
+            <div class="scan-progress-top">
+              <span id="scanProgressLabel">扫描中</span>
+              <span class="mono" id="scanProgressPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="scanProgressFill"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">回放列表</div>
+            <button id="btnManualReplay" class="btn btn-outlined btn-sm editable-input">选择 .osr</button>
+          </div>
+          <div class="field" style="margin-bottom:10px;">
+            <input type="search" id="replaySearchInput" class="editable-input" placeholder="搜索回放..." />
+          </div>
+          <div id="replayList" class="scroll-list"></div>
+        </section>
+      </div>
+
+      <!-- TAB 2: Visuals, Skin, Native HUD, Audio -->
+      <div id="tab-visual" class="tab-panel">
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">皮肤与背景</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="field">
+              <label class="field-label">皮肤</label>
+              <select id="skinSelect" class="editable-input"></select>
+            </div>
+
+            <div class="field-grid-2">
+              <div class="field">
+                <label class="field-label"><span>流速</span><span class="mono" id="scrollSpeedVal">26</span></label>
+                <input type="range" id="scrollSpeedRange" class="editable-input" min="1" max="40" step="1" value="26" />
+              </div>
+              <div class="switch-row">
+                <span style="font-size:12px;font-weight:600;">随 BPM 缩放</span>
+                <label class="switch">
+                  <input type="checkbox" id="scaleBpmToggle" class="editable-input" />
+                  <span class="switch-track"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="field-grid-2">
+              <div class="field">
+                <label class="field-label"><span>背景亮度</span><span class="mono" id="bgBrightVal">30%</span></label>
+                <input type="range" id="bgBrightRange" class="editable-input" min="0" max="100" step="1" value="30" />
+              </div>
+              <div class="field">
+                <label class="field-label"><span>背景模糊</span><span class="mono" id="bgBlurVal">0</span></label>
+                <input type="range" id="bgBlurRange" class="editable-input" min="0" max="30" step="1" value="0" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">原生元素</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="field-grid-2">
+              <div class="switch-row">
+                <span style="font-size:13px;font-weight:600;">血条</span>
+                <label class="switch"><input type="checkbox" id="showHpToggle" class="editable-input" checked /><span class="switch-track"></span></label>
+              </div>
+              <div class="switch-row">
+                <span style="font-size:13px;font-weight:600;">判定误差条</span>
+                <label class="switch"><input type="checkbox" id="showErrBarToggle" class="editable-input" checked /><span class="switch-track"></span></label>
+              </div>
+            </div>
+            <div class="switch-row">
+              <span style="font-size:13px;font-weight:600;">结果页</span>
+              <label class="switch"><input type="checkbox" id="showResultToggle" class="editable-input" checked /><span class="switch-track"></span></label>
+            </div>
+            <div class="field-grid-3">
+              <div class="field">
+                <label class="field-label">结果页 (s)</label>
+                <input type="number" id="resultDurInput" class="editable-input" min="0" max="30" step="0.5" value="5" />
+              </div>
+              <div class="field">
+                <label class="field-label">淡入 (s)</label>
+                <input type="number" id="fadeInInput" class="editable-input" min="0" max="5" step="0.1" value="0.6" />
+              </div>
+              <div class="field">
+                <label class="field-label">淡出 (s)</label>
+                <input type="number" id="fadeOutInput" class="editable-input" min="0" max="5" step="0.1" value="0.8" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">音量</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="field">
+              <label class="field-label"><span>音乐</span><span class="mono" id="musicVolVal">80%</span></label>
+              <input type="range" id="musicVolRange" class="editable-input" min="0" max="100" step="1" value="80" />
+            </div>
+            <div class="field">
+              <label class="field-label"><span>音效</span><span class="mono" id="sfxVolVal">75%</span></label>
+              <input type="range" id="sfxVolRange" class="editable-input" min="0" max="100" step="1" value="75" />
+            </div>
+            <div class="switch-row">
+              <span style="font-size:13px;font-weight:600;">打击音效</span>
+              <label class="switch"><input type="checkbox" id="hitsoundToggle" class="editable-input" checked /><span class="switch-track"></span></label>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 3: Plugin Management -->
+      <div id="tab-plugins" class="tab-panel">
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">插件管理</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <button id="btnDisableAllPlugins" class="btn btn-outlined btn-sm editable-input">全部关闭</button>
+            <button id="btnEnableDefaultPlugins" class="btn btn-tonal btn-sm editable-input">默认插件</button>
+            <button id="btnImportPluginZip" class="btn btn-filled btn-sm editable-input">导入 ZIP</button>
+            <button id="btnImportPluginFolder" class="btn btn-outlined btn-sm editable-input">导入目录</button>
+            <input type="file" id="pluginZipInput" accept=".zip" style="display:none;" />
+          </div>
+          <div id="pluginList" class="scroll-list" style="max-height:220px;margin-bottom:12px;"></div>
+          <div id="pluginEditor" class="plugin-editor"></div>
+        </section>
+      </div>
+
+      <!-- TAB 4: Video Export -->
+      <div id="tab-export" class="tab-panel">
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">渲染设备</div>
+            <span class="badge mono" id="gpuNameBadge">检测中</span>
+          </div>
+          <div class="device-toggle">
+            <button id="btnDeviceGpu" class="device-btn editable-input" type="button">
+              <span>GPU 渲染</span>
+              <span class="badge mono" id="gpuDeviceMeta">—</span>
+            </button>
+            <button id="btnDeviceCpu" class="device-btn editable-input" type="button">
+              <span>CPU 渲染</span>
+              <span class="badge mono">软件</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">输出</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="field">
+              <label class="field-label">输出目录</label>
+              <div class="field-row">
+                <input type="text" id="outputDirInput" class="editable-input" />
+                <button id="btnPickOutputDir" class="btn btn-outlined btn-sm editable-input">浏览</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">文件名</label>
+              <input type="text" id="outputFilenameInput" class="editable-input" placeholder="自动命名" />
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">视频格式</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="field-grid-3">
+              <div class="field">
+                <label class="field-label">预设</label>
+                <select id="resPreset" class="editable-input">
+                  <option value="">自定义</option>
+                  <option value="1280x720">720p</option>
+                  <option value="1920x1080">1080p</option>
+                  <option value="2560x1440">1440p</option>
+                  <option value="3840x2160">4K</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label">宽</label>
+                <input type="number" id="vidW" class="editable-input" min="320" max="7680" step="2" value="1920" />
+              </div>
+              <div class="field">
+                <label class="field-label">高</label>
+                <input type="number" id="vidH" class="editable-input" min="240" max="4320" step="2" value="1080" />
+              </div>
+            </div>
+
+            <div class="field-grid-3">
+              <div class="field">
+                <label class="field-label">FPS</label>
+                <input type="number" id="vidFps" class="editable-input" min="15" max="240" step="1" value="60" />
+              </div>
+              <div class="field">
+                <label class="field-label">容器</label>
+                <select id="vidFormat" class="editable-input">
+                  <option value="mp4">MP4</option>
+                  <option value="mkv">MKV</option>
+                  <option value="webm">WebM</option>
+                  <option value="mov">MOV</option>
+                  <option value="avi">AVI</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label">编码器</label>
+                <select id="vidCodec" class="editable-input">
+                  <option value="libx264">H.264</option>
+                  <option value="libx265">H.265</option>
+                  <option value="libvpx-vp9">VP9</option>
+                  <option value="mpeg4">MPEG-4</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field-grid-2">
+              <div class="field">
+                <label class="field-label">质量模式</label>
+                <select id="vidQualityMode" class="editable-input">
+                  <option value="crf">CRF</option>
+                  <option value="bitrate">码率</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label">预设速度</label>
+                <select id="vidPreset" class="editable-input">
+                  <option value="ultrafast">ultrafast</option>
+                  <option value="veryfast">veryfast</option>
+                  <option value="fast">fast</option>
+                  <option value="medium">medium</option>
+                  <option value="slow">slow</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field" id="crfField">
+              <label class="field-label"><span>CRF</span><span class="mono" id="vidCrfVal">18</span></label>
+              <input type="range" id="vidCrf" class="editable-input" min="0" max="35" step="1" value="18" />
+            </div>
+
+            <div class="field" id="bitrateField" style="display:none;">
+              <label class="field-label">码率</label>
+              <input type="text" id="vidBitrate" class="editable-input" value="12M" />
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div class="card-title">引擎路径</div>
+          </div>
+          <div class="field-grid-2">
+            <div class="field">
+              <label class="field-label">FFmpeg</label>
+              <input type="text" id="ffmpegPathInput" class="editable-input mono" />
+            </div>
+            <div class="field">
+              <label class="field-label">浏览器</label>
+              <input type="text" id="browserPathInput" class="editable-input mono" />
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- Manual Beatmap Picker Modal -->
+  <div id="beatmapModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="card-header" style="margin-bottom:0;">
+        <div class="card-title">选择谱面 (.osu)</div>
+        <button id="btnCloseBeatmapModal" class="btn btn-outlined btn-sm">关闭</button>
+      </div>
+      <input type="search" id="beatmapModalSearch" placeholder="搜索谱面..." />
+      <div id="beatmapModalList" class="scroll-list" style="max-height:420px;"></div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button id="btnPickOsuFile" class="btn btn-tonal btn-sm">浏览 .osu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="/web/js/app.js"></script>
+</body>
+</html>

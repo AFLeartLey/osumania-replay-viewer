@@ -1,0 +1,65 @@
+@font-face {
+  font-family: "OMSans";
+  src: url("/fonts/sans");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OMMono";
+  src: url("/fonts/mono");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --md-primary: #D0BCFF;
+  --md-on-primary: #381E72;
+  --md-primary-container: #4F378B;
+  --md-on-primary-container: #EADDFF;
+  --md-surface: rgba(20, 18, 26, 0.86);
+  --md-surface-high: rgba(34, 30, 44, 0.92);
+  --md-on-surface: #E8E2F0;
+  --md-on-surface-variant: #C4BDD0;
+  --md-outline: rgba(208, 188, 255, 0.24);
+  --radius: 16px;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "OMSans", "Noto Sans CJK SC", "Noto Sans", sans-serif;
+  color: var(--md-on-surface);
+  -webkit-font-smoothing: antialiased;
+}
+
+.md3-card {
+  width: 100%;
+  height: 100%;
+  background: var(--md-surface);
+  border: 1px solid var(--md-outline);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.mono {
+  font-family: "OMMono", "Sarasa Term SC", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.label-sm {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--md-on-surface-variant);
+  font-weight: 600;
+}

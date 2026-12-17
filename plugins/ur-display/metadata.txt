@@ -1,0 +1,5 @@
+Name: UR Display
+Author: OM Replay Renderer
+Resolution: 270x96
+CompatibleWith: tosu
+Description: Real-time Unstable Rate (UR) and mean hit offset display.

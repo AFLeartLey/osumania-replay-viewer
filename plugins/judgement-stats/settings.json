@@ -1,0 +1,4 @@
+[
+  { "uniqueID": "showRatio", "type": "checkbox", "title": "显示 MA 比", "value": true },
+  { "uniqueID": "compact", "type": "checkbox", "title": "双列布局", "value": false }
+]

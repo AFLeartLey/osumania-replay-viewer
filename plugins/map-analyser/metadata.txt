@@ -1,0 +1,5 @@
+Name: Map Difficulty Analyser
+Author: OM Replay Renderer
+Resolution: 420x260
+CompatibleWith: tosu
+Description: osu!mania multi-skill map analyser (SR, Overall, Stream/Chord/Jack/LN/Tech/Stamina + live NPS/Strain curve), inspired by LeoBlackMT/osumania_map_analyser.

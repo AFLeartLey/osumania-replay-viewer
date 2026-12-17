@@ -1,0 +1,15 @@
+{
+  "id": "pp-counter",
+  "name": "PP 显示",
+  "author": "OM Replay Renderer",
+  "description": "实时显示当前局内可获得的 PP、FC 预测 PP 与 SS 满分 PP。",
+  "builtin": true,
+  "order": 1,
+  "default_enabled": true,
+  "default_show_on_results": true,
+  "default_x": 28,
+  "default_y": 28,
+  "default_width": 284,
+  "default_height": 124,
+  "default_opacity": 0.94
+}

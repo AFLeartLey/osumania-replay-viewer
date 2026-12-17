@@ -1,0 +1,33 @@
+# Python environments & caches
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local runtime config, scan cache, generated demo & exported videos
+.cache/
+outputs/
+demo_osu/
+config.json
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.avi
+
+# IDE, OS & workspace artifacts
+.hakimem/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp

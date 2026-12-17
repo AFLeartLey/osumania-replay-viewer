@@ -1,0 +1,16 @@
+{
+  "id": "key-visualizer",
+  "name": "按键情况绘制",
+  "author": "OM Replay Renderer",
+  "description": "参考 ManiaRTRender，实时绘制各键位按键长度、判定标记与 KPS。支持「独立窗口模式」或「直接绘制到游戏轨道上（可自定义颜色与透明度）」。",
+  "builtin": true,
+  "supports_on_lane": true,
+  "order": 7,
+  "default_enabled": true,
+  "default_show_on_results": false,
+  "default_x": 28,
+  "default_y": 536,
+  "default_width": 284,
+  "default_height": 340,
+  "default_opacity": 0.94
+}

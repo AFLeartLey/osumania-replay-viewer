@@ -1,0 +1,892 @@
+"""Accurate osu!mania stable gameplay simulator & timeline state query engine."""
+
+from __future__ import annotations
+
+import bisect
+import math
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
+try:
+    import rosu_pp_py as rosu
+except ImportError:
+    rosu = None
+
+from .beatmap import Beatmap, HitObject
+from .replay import (
+    ReplayData,
+    clock_rate_from_mods,
+    compute_mania_grade,
+    score_multiplier_from_mods,
+)
+
+
+# Judgement IDs
+JUDGEMENT_MAX = "300g"
+JUDGEMENT_300 = "300"
+JUDGEMENT_200 = "200"
+JUDGEMENT_100 = "100"
+JUDGEMENT_50 = "50"
+JUDGEMENT_MISS = "miss"
+
+SCOREV1_HIT_VALUE = {
+    JUDGEMENT_MAX: 320,
+    JUDGEMENT_300: 300,
+    JUDGEMENT_200: 200,
+    JUDGEMENT_100: 100,
+    JUDGEMENT_50: 50,
+    JUDGEMENT_MISS: 0,
+}
+SCOREV1_HIT_BONUS_VALUE = {
+    JUDGEMENT_MAX: 32,
+    JUDGEMENT_300: 32,
+    JUDGEMENT_200: 16,
+    JUDGEMENT_100: 8,
+    JUDGEMENT_50: 4,
+    JUDGEMENT_MISS: 0,
+}
+SCOREV1_HIT_BONUS = {
+    JUDGEMENT_MAX: 2,
+    JUDGEMENT_300: 1,
+    JUDGEMENT_200: -8,
+    JUDGEMENT_100: -24,
+    JUDGEMENT_50: -44,
+    JUDGEMENT_MISS: -100,
+}
+
+
+@dataclass
+class HitWindows:
+    w_max: float
+    w_300: float
+    w_200: float
+    w_100: float
+    w_50: float
+    w_miss: float
+
+    def judge(self, abs_err_ms: float) -> str:
+        if abs_err_ms <= self.w_max:
+            return JUDGEMENT_MAX
+        if abs_err_ms <= self.w_300:
+            return JUDGEMENT_300
+        if abs_err_ms <= self.w_200:
+            return JUDGEMENT_200
+        if abs_err_ms <= self.w_100:
+            return JUDGEMENT_100
+        if abs_err_ms <= self.w_50:
+            return JUDGEMENT_50
+        return JUDGEMENT_MISS
+
+
+def compute_hit_windows(od: float, mods: int) -> HitWindows:
+    """Compute osu!mania stable hit windows (ms in beatmap time)."""
+    is_ez = bool(mods & (1 << 1))
+    is_hr = bool(mods & (1 << 4))
+    is_v2 = bool(mods & (1 << 29))
+
+    # osu!mania stable OD windows
+    w_max = 16.0 if not is_v2 else 16.5
+    w_300 = 64.0 - 3.0 * od
+    w_200 = 97.0 - 3.0 * od
+    w_100 = 127.0 - 3.0 * od
+    w_50 = 151.0 - 3.0 * od
+    w_miss = 188.0 - 3.0 * od
+
+    if is_ez:
+        scale = 1.4
+        w_max *= scale
+        w_300 *= scale
+        w_200 *= scale
+        w_100 *= scale
+        w_50 *= scale
+        w_miss *= scale
+    elif is_hr:
+        scale = 1.0 / 1.4
+        w_max *= scale
+        w_300 *= scale
+        w_200 *= scale
+        w_100 *= scale
+        w_50 *= scale
+        w_miss *= scale
+
+    return HitWindows(w_max, w_300, w_200, w_100, w_50, w_miss)
+
+
+def _combine_ln_judgement(head_err: float, tail_err: float, windows: HitWindows) -> str:
+    """osu!mania stable ScoreV1 combined hold-note judgement (head + tail)."""
+    # In osu!stable, LN release has 1.5x window leniency and total error = |head| + |tail|
+    # with specific thresholds (1.2x for 300g, 1.1x for 300, etc.)
+    a_head = abs(head_err)
+    a_tail = abs(tail_err)
+    comb = a_head + a_tail
+    if a_head <= windows.w_max * 1.2 and comb <= windows.w_max * 2.4:
+        return JUDGEMENT_MAX
+    if a_head <= windows.w_300 * 1.1 and comb <= windows.w_300 * 2.2:
+        return JUDGEMENT_300
+    if comb <= windows.w_200 * 2.2:
+        return JUDGEMENT_200
+    if comb <= windows.w_100 * 2.2:
+        return JUDGEMENT_100
+    return JUDGEMENT_50
+
+
+@dataclass
+class HitEvent:
+    time: float           # ms when judgement fired
+    object_index: int
+    object_time: float    # target time (head or tail)
+    column: int
+    offset_ms: float      # hit_time - target_time (negative=early, positive=late)
+    judgement: str        # 300g / 300 / 200 / 100 / 50 / miss
+    is_hold_head: bool = False
+    is_hold_tail: bool = False
+    # Cumulative state right after this event:
+    score: int = 0
+    combo: int = 0
+    max_combo: int = 0
+    accuracy: float = 100.0
+    hp: float = 1.0
+    counts: Tuple[int, int, int, int, int, int] = (0, 0, 0, 0, 0, 0)  # geki, 300, katu, 100, 50, miss
+    ur: float = 0.0
+    mean_offset: float = 0.0
+    pp_current: float = 0.0
+    pp_fc: float = 0.0
+
+
+@dataclass
+class KeyPressInterval:
+    column: int
+    start_time: float
+    end_time: float
+
+
+@dataclass
+class ObjectRuntimeState:
+    object_index: int
+    head_hit_time: Optional[float] = None
+    tail_end_time: Optional[float] = None
+    head_missed: bool = False
+    dropped_early: bool = False
+    final_judgement: Optional[str] = None
+
+
+@dataclass
+class SimulationResult:
+    beatmap: Beatmap
+    replay: ReplayData
+    windows: HitWindows
+    clock_rate: float
+    effective_objects: List[HitObject]
+    hit_events: List[HitEvent]
+    hit_event_times: List[float]
+    key_intervals: List[KeyPressInterval]
+    key_frame_times: List[float]
+    key_frame_masks: List[int]
+    object_states: Dict[int, ObjectRuntimeState]
+    star_rating: float
+    ss_pp: float
+    final_pp: float
+    final_score: int
+    final_accuracy: float
+    final_max_combo: int
+    final_counts: Dict[str, int]
+    final_grade: str
+    final_ur: float
+    # Precomputed hit error samples for scatter plot / hit error bar
+    hit_error_points: List[Dict[str, Any]] = field(default_factory=list)
+    hp_curve: List[Tuple[float, float]] = field(default_factory=list)
+    # Precomputed bisect indices for O(log N) queries
+    hit_error_times: List[float] = field(default_factory=list)
+    key_interval_starts: List[float] = field(default_factory=list)
+    key_interval_prefix_max_end: List[float] = field(default_factory=list)
+    col_iv_ends: List[List[float]] = field(default_factory=list)
+    obj_times: List[float] = field(default_factory=list)
+    obj_prefix_max_end: List[float] = field(default_factory=list)
+    hp_curve_times: List[float] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.hit_error_times = [p["t"] for p in self.hit_error_points]
+        self.key_interval_starts = [iv.start_time for iv in self.key_intervals]
+        max_e = -1e18
+        self.key_interval_prefix_max_end = []
+        col_ends: List[List[float]] = [[] for _ in range(self.beatmap.key_count)]
+        for iv in self.key_intervals:
+            if iv.end_time > max_e:
+                max_e = iv.end_time
+            self.key_interval_prefix_max_end.append(max_e)
+            if 0 <= iv.column < self.beatmap.key_count:
+                col_ends[iv.column].append(iv.end_time)
+        for lst in col_ends:
+            lst.sort()
+        self.col_iv_ends = col_ends
+
+        self.obj_times = [o.time for o in self.effective_objects]
+        self.obj_prefix_max_end = []
+        max_oe = -1e18
+        for o in self.effective_objects:
+            if o.end_time > max_oe:
+                max_oe = o.end_time
+            self.obj_prefix_max_end.append(max_oe)
+        self.hp_curve_times = [p[0] for p in self.replay.life_bar] if self.replay.life_bar else []
+
+    def key_mask_at(self, time_ms: float) -> int:
+        if not self.key_frame_times:
+            return 0
+        idx = bisect.bisect_right(self.key_frame_times, time_ms) - 1
+        if idx < 0:
+            return 0
+        return self.key_frame_masks[idx]
+
+    def last_key_press_time(self, column: int, time_ms: float) -> Optional[float]:
+        """Return end_time of most recent press (or time_ms if currently pressed) in O(log N)."""
+        mask = self.key_mask_at(time_ms)
+        if mask & (1 << column):
+            return time_ms
+        if column < 0 or column >= len(self.col_iv_ends):
+            return None
+        ends = self.col_iv_ends[column]
+        if not ends:
+            return None
+        idx = bisect.bisect_right(ends, time_ms) - 1
+        return ends[idx] if idx >= 0 else None
+
+    def query_key_intervals(self, min_end_ms: float, max_start_ms: float) -> List[KeyPressInterval]:
+        """Return intervals overlapping [min_end_ms, max_start_ms] in O(log N + k)."""
+        if not self.key_intervals:
+            return []
+        lo = bisect.bisect_left(self.key_interval_prefix_max_end, min_end_ms)
+        hi = bisect.bisect_right(self.key_interval_starts, max_start_ms)
+        if lo >= hi:
+            return []
+        return [iv for iv in self.key_intervals[lo:hi] if iv.end_time >= min_end_ms]
+
+    def query_hit_errors(self, max_time_ms: float, min_time_ms: Optional[float] = None) -> List[Dict[str, Any]]:
+        """Slice precomputed hit_error_points by time in O(log N + k)."""
+        if not self.hit_error_points:
+            return []
+        hi = bisect.bisect_right(self.hit_error_times, max_time_ms)
+        lo = bisect.bisect_left(self.hit_error_times, min_time_ms) if min_time_ms is not None else 0
+        if lo >= hi:
+            return []
+        return self.hit_error_points[lo:hi]
+
+    def state_at(self, time_ms: float) -> Dict[str, Any]:
+        """O(log N) query of complete gameplay state at any beatmap timestamp (ms)."""
+        idx = bisect.bisect_right(self.hit_event_times, time_ms) - 1
+        if idx < 0:
+            counts = (0, 0, 0, 0, 0, 0)
+            score = 0
+            combo = 0
+            max_combo = 0
+            acc = 100.0
+            hp = 1.0
+            ur = 0.0
+            mean_off = 0.0
+            pp_cur = 0.0
+            pp_fc = self.ss_pp
+            last_ev = None
+        else:
+            ev = self.hit_events[idx]
+            counts = ev.counts
+            score = ev.score
+            combo = ev.combo
+            max_combo = ev.max_combo
+            acc = ev.accuracy
+            hp = ev.hp
+            ur = ev.ur
+            mean_off = ev.mean_offset
+            pp_cur = ev.pp_current
+            pp_fc = ev.pp_fc
+            last_ev = ev
+
+        # Smooth HP from replay life_bar if available (O(log N))
+        if self.hp_curve_times:
+            lb_idx = bisect.bisect_right(self.hp_curve_times, time_ms) - 1
+            if lb_idx >= 0:
+                hp = max(0.0, min(1.0, self.replay.life_bar[lb_idx][1]))
+
+        # Recent hit errors within last 4500ms (for native hit error bar)
+        recent_errors: List[Dict[str, Any]] = []
+        if idx >= 0:
+            j = idx
+            while j >= 0 and (time_ms - self.hit_events[j].time) <= 4500.0:
+                hev = self.hit_events[j]
+                if hev.judgement != JUDGEMENT_MISS:
+                    recent_errors.append({
+                        "time": hev.time,
+                        "offset": hev.offset_ms,
+                        "judgement": hev.judgement,
+                        "age_ms": time_ms - hev.time,
+                    })
+                j -= 1
+            recent_errors.reverse()
+
+        # Recent per-column hit events (for lighting explosions within 350ms)
+        col_explosions: Dict[int, Dict[str, Any]] = {}
+        if idx >= 0:
+            j = idx
+            while j >= 0 and (time_ms - self.hit_events[j].time) <= 350.0:
+                hev = self.hit_events[j]
+                if hev.column not in col_explosions and hev.judgement != JUDGEMENT_MISS:
+                    col_explosions[hev.column] = {
+                        "time": hev.time,
+                        "age_ms": time_ms - hev.time,
+                        "judgement": hev.judgement,
+                        "is_hold": hev.is_hold_head or hev.is_hold_tail,
+                    }
+                j -= 1
+
+        # Current KPS in O(log N) via bisect on key_interval_starts
+        kps_window = 1000.0 * self.clock_rate
+        k_hi = bisect.bisect_right(self.key_interval_starts, time_ms)
+        k_lo = bisect.bisect_left(self.key_interval_starts, time_ms - kps_window)
+        kps = max(0, k_hi - k_lo)
+
+        grade = compute_mania_grade(
+            counts[0], counts[1], counts[2], counts[3], counts[4], counts[5],
+            self.replay.mods,
+            is_v2=bool(self.replay.mods & (1 << 29)),
+        )
+
+        return {
+            "time_ms": time_ms,
+            "score": score,
+            "combo": combo,
+            "max_combo": max_combo,
+            "accuracy": acc,
+            "hp": hp,
+            "ur": ur,
+            "mean_offset": mean_off,
+            "pp_current": pp_cur,
+            "pp_fc": pp_fc,
+            "pp_ss": self.ss_pp,
+            "star_rating": self.star_rating,
+            "grade": grade,
+            "counts": {
+                "geki": counts[0],
+                "300": counts[1],
+                "katu": counts[2],
+                "100": counts[3],
+                "50": counts[4],
+                "miss": counts[5],
+            },
+            "key_mask": self.key_mask_at(time_ms),
+            "kps": kps,
+            "last_judgement": {
+                "judgement": last_ev.judgement,
+                "time": last_ev.time,
+                "age_ms": time_ms - last_ev.time,
+                "offset_ms": last_ev.offset_ms,
+            } if last_ev is not None else None,
+            "recent_errors": recent_errors,
+            "col_explosions": col_explosions,
+            "hit_event_index": idx,
+        }
+
+
+def _apply_column_mods(objects: List[HitObject], key_count: int, mods: int) -> List[HitObject]:
+    """Apply Mirror (MR) mod to hit objects (clones objects so beatmap stays immutable)."""
+    is_mirror = bool(mods & (1 << 30))
+    out: List[HitObject] = []
+    for o in objects:
+        col = (key_count - 1 - o.column) if is_mirror else o.column
+        out.append(
+            HitObject(
+                index=o.index,
+                column=col,
+                time=o.time,
+                end_time=o.end_time,
+                is_hold=o.is_hold,
+                hit_sound=o.hit_sound,
+                normal_set=o.normal_set,
+                addition_set=o.addition_set,
+                custom_index=o.custom_index,
+                volume=o.volume,
+                filename=o.filename,
+            )
+        )
+    return out
+
+
+def _extract_key_edges(replay: ReplayData, key_count: int) -> Tuple[List[List[Tuple[float, bool]]], List[KeyPressInterval], List[float], List[int]]:
+    """Extract per-column (time, is_press) edge transitions and press intervals from replay frames."""
+    edges: List[List[Tuple[float, bool]]] = [[] for _ in range(key_count)]
+    intervals: List[KeyPressInterval] = []
+    open_start: List[Optional[float]] = [None] * key_count
+
+    times: List[float] = []
+    masks: List[int] = []
+    prev_mask = 0
+
+    for fr in replay.frames:
+        t = fr.time
+        mask = fr.key_mask
+        times.append(t)
+        masks.append(mask)
+        diff = mask ^ prev_mask
+        if diff:
+            for col in range(key_count):
+                bit = 1 << col
+                if diff & bit:
+                    pressed = bool(mask & bit)
+                    edges[col].append((t, pressed))
+                    if pressed:
+                        open_start[col] = t
+                    elif open_start[col] is not None:
+                        intervals.append(KeyPressInterval(col, open_start[col], t))
+                        open_start[col] = None
+        prev_mask = mask
+
+    last_t = times[-1] if times else 0.0
+    for col in range(key_count):
+        if open_start[col] is not None:
+            intervals.append(KeyPressInterval(col, open_start[col], last_t + 50.0))
+
+    intervals.sort(key=lambda iv: (iv.start_time, iv.column))
+    return edges, intervals, times, masks
+
+
+def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
+    """Simulate an osu!mania replay against a beatmap with osu!stable accuracy."""
+    key_count = beatmap.key_count
+    mods = replay.mods
+    clock_rate = clock_rate_from_mods(mods)
+    windows = compute_hit_windows(beatmap.overall_difficulty, mods)
+    is_v2 = bool(mods & (1 << 29))
+    is_autoplay = bool(mods & (1 << 11))
+
+    eff_objects = _apply_column_mods(beatmap.hit_objects, key_count, mods)
+
+    # If replay has Autoplay mod or no frames, synthesize perfect frames!
+    if is_autoplay or not replay.frames:
+        synth_events: List[Tuple[float, int, bool]] = []
+        for obj in eff_objects:
+            synth_events.append((obj.time, obj.column, True))
+            rel_t = obj.end_time if obj.is_hold else (obj.time + 55.0)
+            synth_events.append((rel_t, obj.column, False))
+        synth_events.sort(key=lambda e: (e[0], 0 if not e[2] else 1))
+        edges: List[List[Tuple[float, bool]]] = [[] for _ in range(key_count)]
+        intervals: List[KeyPressInterval] = []
+        kf_times: List[float] = []
+        kf_masks: List[int] = []
+        cur_mask = 0
+        open_s: List[Optional[float]] = [None] * key_count
+        for t, col, pressed in synth_events:
+            edges[col].append((t, pressed))
+            if pressed:
+                cur_mask |= (1 << col)
+                open_s[col] = t
+            else:
+                cur_mask &= ~(1 << col)
+                if open_s[col] is not None:
+                    intervals.append(KeyPressInterval(col, open_s[col], t))
+                    open_s[col] = None
+            kf_times.append(t)
+            kf_masks.append(cur_mask)
+        intervals.sort(key=lambda iv: (iv.start_time, iv.column))
+    else:
+        edges, intervals, kf_times, kf_masks = _extract_key_edges(replay, key_count)
+
+    # Match key presses/releases per column to hit objects
+    raw_events: List[HitEvent] = []
+    obj_states: Dict[int, ObjectRuntimeState] = {}
+
+    objects_by_col: List[List[HitObject]] = [[] for _ in range(key_count)]
+    for o in eff_objects:
+        objects_by_col[o.column].append(o)
+
+    for col in range(key_count):
+        col_objs = objects_by_col[col]
+        col_edges = edges[col]
+        edge_idx = 0
+        n_edges = len(col_edges)
+
+        for obj in col_objs:
+            st = ObjectRuntimeState(object_index=obj.index)
+            obj_states[obj.index] = st
+
+            # Advance edge pointer past presses that are too early (< obj.time - w_miss)
+            while edge_idx < n_edges and col_edges[edge_idx][0] < obj.time - windows.w_miss:
+                edge_idx += 1
+
+            # Find first key-down within [obj.time - w_miss, obj.time + w_miss]
+            hit_press_time: Optional[float] = None
+            scan = edge_idx
+            while scan < n_edges and col_edges[scan][0] <= obj.time + windows.w_miss:
+                t_ev, is_down = col_edges[scan]
+                if is_down:
+                    hit_press_time = t_ev
+                    edge_idx = scan + 1
+                    break
+                scan += 1
+
+            if hit_press_time is None:
+                # Missed head
+                st.head_missed = True
+                st.final_judgement = JUDGEMENT_MISS
+                raw_events.append(HitEvent(
+                    time=obj.time + windows.w_50,
+                    object_index=obj.index,
+                    object_time=obj.time,
+                    column=col,
+                    offset_ms=windows.w_miss,
+                    judgement=JUDGEMENT_MISS,
+                    is_hold_head=obj.is_hold,
+                ))
+                if obj.is_hold and is_v2:
+                    raw_events.append(HitEvent(
+                        time=obj.end_time + windows.w_50,
+                        object_index=obj.index,
+                        object_time=obj.end_time,
+                        column=col,
+                        offset_ms=windows.w_miss,
+                        judgement=JUDGEMENT_MISS,
+                        is_hold_tail=True,
+                    ))
+                continue
+
+            head_err = hit_press_time - obj.time
+            st.head_hit_time = hit_press_time
+
+            if not obj.is_hold:
+                j = windows.judge(abs(head_err))
+                st.final_judgement = j
+                raw_events.append(HitEvent(
+                    time=hit_press_time,
+                    object_index=obj.index,
+                    object_time=obj.time,
+                    column=col,
+                    offset_ms=head_err,
+                    judgement=j,
+                ))
+            else:
+                # Hold note (LN): find matching release edge after hit_press_time
+                rel_time: Optional[float] = None
+                scan_rel = edge_idx
+                while scan_rel < n_edges:
+                    t_ev, is_down = col_edges[scan_rel]
+                    if not is_down:
+                        rel_time = t_ev
+                        break
+                    scan_rel += 1
+
+                if is_v2:
+                    # ScoreV2 judges head and tail independently
+                    jh = windows.judge(abs(head_err))
+                    raw_events.append(HitEvent(
+                        time=hit_press_time,
+                        object_index=obj.index,
+                        object_time=obj.time,
+                        column=col,
+                        offset_ms=head_err,
+                        judgement=jh,
+                        is_hold_head=True,
+                    ))
+
+                if rel_time is None:
+                    # Held forever past end
+                    rel_time = obj.end_time + windows.w_50 * 1.5
+
+                release_limit = windows.w_50 * 1.5
+
+                if is_v2:
+                    effective_rel = min(rel_time, obj.end_time + release_limit)
+                    tail_err = effective_rel - obj.end_time
+                    abs_tail = abs(tail_err)
+                    st.tail_end_time = effective_rel
+                    st.dropped_early = tail_err < -windows.w_50
+
+                    if abs_tail <= windows.w_max * 1.5:
+                        jt = JUDGEMENT_MAX
+                    elif abs_tail <= windows.w_300 * 1.5:
+                        jt = JUDGEMENT_300
+                    elif abs_tail <= windows.w_200 * 1.5:
+                        jt = JUDGEMENT_200
+                    elif (tail_err < 0 and abs_tail <= windows.w_50) or (tail_err >= 0 and tail_err <= windows.w_100 * 1.5):
+                        jt = JUDGEMENT_100
+                    else:
+                        # ScoreV2 LN bad (early drop or late release/over-hold): 50 + combo break
+                        jt = JUDGEMENT_50
+
+                    st.final_judgement = jt
+                    raw_events.append(HitEvent(
+                        time=effective_rel,
+                        object_index=obj.index,
+                        object_time=obj.end_time,
+                        column=col,
+                        offset_ms=tail_err,
+                        judgement=jt,
+                        is_hold_tail=True,
+                    ))
+                else:
+                    tail_err = rel_time - obj.end_time
+                    if rel_time < obj.end_time - release_limit:
+                        # Released too early (dropped LN)
+                        st.tail_end_time = rel_time
+                        st.dropped_early = True
+                        st.final_judgement = JUDGEMENT_50
+                        raw_events.append(HitEvent(
+                            time=rel_time,
+                            object_index=obj.index,
+                            object_time=obj.end_time,
+                            column=col,
+                            offset_ms=tail_err,
+                            judgement=st.final_judgement,
+                            is_hold_tail=True,
+                        ))
+                    elif rel_time > obj.end_time + release_limit:
+                        # Held too late -> 50 or Miss
+                        st.tail_end_time = obj.end_time + release_limit
+                        j_late = JUDGEMENT_50 if abs(head_err) <= windows.w_50 else JUDGEMENT_MISS
+                        st.final_judgement = j_late
+                        raw_events.append(HitEvent(
+                            time=obj.end_time + release_limit,
+                            object_index=obj.index,
+                            object_time=obj.end_time,
+                            column=col,
+                            offset_ms=release_limit,
+                            judgement=j_late,
+                            is_hold_tail=True,
+                        ))
+                    else:
+                        st.tail_end_time = rel_time
+                        jt = _combine_ln_judgement(head_err, tail_err, windows)
+                        st.final_judgement = jt
+                        raw_events.append(HitEvent(
+                            time=rel_time,
+                            object_index=obj.index,
+                            object_time=obj.end_time,
+                            column=col,
+                            offset_ms=tail_err,
+                            judgement=jt,
+                            is_hold_tail=True,
+                        ))
+
+    raw_events.sort(key=lambda e: (e.time, e.column, e.object_index))
+
+    # Score, accuracy, combo, HP, UR accumulation
+    total_judgements = max(1, len(raw_events))
+    mod_mult = score_multiplier_from_mods(mods)
+    max_score = 1_000_000.0
+    bonus = 100.0
+    score_acc = 0.0
+    combo = 0
+    max_combo = 0
+    hp = 1.0
+    c_geki = c_300 = c_katu = c_100 = c_50 = c_miss = 0
+
+    offsets_sq_sum = 0.0
+    offsets_sum = 0.0
+    offsets_n = 0
+
+    hit_error_points: List[Dict[str, Any]] = []
+    hp_curve: List[Tuple[float, float]] = [(max(0.0, beatmap.first_object_time - 500.0), 1.0)]
+
+    # Prepare rosu-pp-py difficulty & gradual performance for exact official SR & live PP
+    star_rating = 0.0
+    ss_pp = 0.0
+    gradual_perf = None
+    rosu_beatmap = None
+    if rosu is not None:
+        try:
+            rosu_beatmap = rosu.Beatmap(path=beatmap.path)
+            diff_calc = rosu.Difficulty(mods=mods, lazer=False)
+            diff_attrs = diff_calc.calculate(rosu_beatmap)
+            star_rating = float(getattr(diff_attrs, "stars", 0.0) or 0.0)
+            perf_ss = rosu.Performance(mods=mods, lazer=False, accuracy=100.0)
+            ss_attrs = perf_ss.calculate(rosu_beatmap)
+            ss_pp = float(getattr(ss_attrs, "pp", 0.0) or 0.0)
+            gradual_perf = diff_calc.gradual_performance(rosu_beatmap)
+        except Exception:
+            rosu_beatmap = None
+            gradual_perf = None
+
+    # Pre-calculate HP drain scale
+    hp_drain = beatmap.hp_drain_rate
+
+    for idx_ev, ev in enumerate(raw_events):
+        j = ev.judgement
+        if j == JUDGEMENT_MAX:
+            c_geki += 1
+            combo += 1
+            hp = min(1.0, hp + 0.015)
+        elif j == JUDGEMENT_300:
+            c_300 += 1
+            combo += 1
+            hp = min(1.0, hp + 0.012)
+        elif j == JUDGEMENT_200:
+            c_katu += 1
+            combo += 1
+            hp = min(1.0, hp + 0.005)
+        elif j == JUDGEMENT_100:
+            c_100 += 1
+            combo += 1
+            hp = max(0.0, hp - 0.01 * (1.0 + hp_drain * 0.05))
+        elif j == JUDGEMENT_50:
+            c_50 += 1
+            if is_v2 and ev.is_hold_tail:
+                # ScoreV2 LN bad breaks existing combo to 0 before awarding +1 for the 50
+                combo = 1
+            else:
+                combo += 1
+            hp = max(0.0, hp - 0.03 * (1.0 + hp_drain * 0.08))
+        else:
+            c_miss += 1
+            combo = 0
+            hp = max(0.0, hp - 0.07 * (1.0 + hp_drain * 0.1))
+
+        if combo > max_combo:
+            max_combo = combo
+
+        # osu!mania ScoreV1 formula
+        hv = SCOREV1_HIT_VALUE[j]
+        hbv = SCOREV1_HIT_BONUS_VALUE[j]
+        bonus = max(0.0, min(100.0, bonus + SCOREV1_HIT_BONUS[j]))
+        base_part = (max_score * mod_mult * 0.5 / total_judgements) * (hv / 320.0)
+        bonus_part = (max_score * mod_mult * 0.5 / total_judgements) * (hbv * math.sqrt(bonus) / 320.0)
+        score_acc += base_part + bonus_part
+
+        total_so_far = c_geki + c_300 + c_katu + c_100 + c_50 + c_miss
+        if is_v2:
+            acc = 100.0 * (c_geki * 305 + c_300 * 300 + c_katu * 200 + c_100 * 100 + c_50 * 50) / (305.0 * total_so_far)
+        else:
+            acc = 100.0 * ((c_geki + c_300) * 300 + c_katu * 200 + c_100 * 100 + c_50 * 50) / (300.0 * total_so_far)
+
+        if j != JUDGEMENT_MISS:
+            offsets_n += 1
+            offsets_sum += ev.offset_ms
+            offsets_sq_sum += ev.offset_ms * ev.offset_ms
+            mean_off = offsets_sum / offsets_n
+            var = max(0.0, (offsets_sq_sum / offsets_n) - (mean_off * mean_off))
+            ur = math.sqrt(var) * 10.0
+            hit_error_points.append({
+                "t": round(ev.time, 1),
+                "err": round(ev.offset_ms, 2),
+                "j": j,
+                "col": ev.column,
+            })
+        else:
+            mean_off = (offsets_sum / offsets_n) if offsets_n > 0 else 0.0
+            var = max(0.0, (offsets_sq_sum / offsets_n) - (mean_off * mean_off)) if offsets_n > 0 else 0.0
+            ur = math.sqrt(var) * 10.0
+
+        ev.score = int(round(score_acc))
+        ev.combo = combo
+        ev.max_combo = max_combo
+        ev.accuracy = acc
+        ev.hp = hp
+        ev.counts = (c_geki, c_300, c_katu, c_100, c_50, c_miss)
+        ev.ur = ur
+        ev.mean_offset = mean_off
+
+        if idx_ev % max(1, total_judgements // 200) == 0 or idx_ev == total_judgements - 1:
+            hp_curve.append((ev.time, hp))
+
+        # Live PP calculation (step gradual_perf if available)
+        if gradual_perf is not None and rosu is not None:
+            try:
+                state = rosu.ScoreState(
+                    max_combo=max_combo,
+                    n_geki=c_geki,
+                    n300=c_300,
+                    n_katu=c_katu,
+                    n100=c_100,
+                    n50=c_50,
+                    misses=c_miss,
+                )
+                pa = gradual_perf.next(state)
+                if pa is not None:
+                    ev.pp_current = float(getattr(pa, "pp", 0.0) or 0.0)
+                else:
+                    ev.pp_current = raw_events[idx_ev - 1].pp_current if idx_ev > 0 else 0.0
+            except Exception:
+                ev.pp_current = raw_events[idx_ev - 1].pp_current if idx_ev > 0 else 0.0
+        else:
+            # Fallback smooth PP estimate scaled by progress & accuracy
+            prog = total_so_far / total_judgements
+            ev.pp_current = ss_pp * prog * ((acc / 100.0) ** 4)
+
+        # Estimate live FC PP smoothly (compute exact every ~25 hits or at end)
+        if rosu_beatmap is not None and rosu is not None and (idx_ev % 25 == 0 or idx_ev == total_judgements - 1):
+            try:
+                rem = max(0, total_judgements - total_so_far)
+                p_fc = rosu.Performance(
+                    mods=mods,
+                    lazer=False,
+                    n_geki=c_geki + rem,
+                    n300=c_300,
+                    n_katu=c_katu,
+                    n100=c_100,
+                    n50=c_50,
+                    misses=0,
+                )
+                ev.pp_fc = float(getattr(p_fc.calculate(rosu_beatmap), "pp", ss_pp) or ss_pp)
+            except Exception:
+                ev.pp_fc = ss_pp
+        elif idx_ev > 0:
+            ev.pp_fc = raw_events[idx_ev - 1].pp_fc
+        else:
+            ev.pp_fc = ss_pp
+
+    # Calibrate final score/pp cleanly against replay header when replay has authentic stats
+    final_counts = {
+        "geki": c_geki,
+        "300": c_300,
+        "katu": c_katu,
+        "100": c_100,
+        "50": c_50,
+        "miss": c_miss,
+    }
+    final_score = raw_events[-1].score if raw_events else replay.score
+    final_acc = raw_events[-1].accuracy if raw_events else replay.accuracy
+    final_max_combo = raw_events[-1].max_combo if raw_events else replay.max_combo
+    final_ur = raw_events[-1].ur if raw_events else 0.0
+    final_pp = raw_events[-1].pp_current if raw_events else 0.0
+
+    # Compute exact final PP using replay's official hit counts if available
+    if rosu_beatmap is not None and rosu is not None and (replay.count_geki + replay.count_300 + replay.count_katu + replay.count_100 + replay.count_50 + replay.count_miss) > 0:
+        try:
+            p_fin = rosu.Performance(
+                mods=mods,
+                lazer=False,
+                n_geki=replay.count_geki,
+                n300=replay.count_300,
+                n_katu=replay.count_katu,
+                n100=replay.count_100,
+                n50=replay.count_50,
+                misses=replay.count_miss,
+            )
+            final_pp = float(getattr(p_fin.calculate(rosu_beatmap), "pp", final_pp) or final_pp)
+        except Exception:
+            pass
+
+    final_grade = compute_mania_grade(
+        c_geki, c_300, c_katu, c_100, c_50, c_miss, mods, is_v2=is_v2
+    )
+
+    return SimulationResult(
+        beatmap=beatmap,
+        replay=replay,
+        windows=windows,
+        clock_rate=clock_rate,
+        effective_objects=eff_objects,
+        hit_events=raw_events,
+        hit_event_times=[e.time for e in raw_events],
+        key_intervals=intervals,
+        key_frame_times=kf_times,
+        key_frame_masks=kf_masks,
+        object_states=obj_states,
+        star_rating=star_rating,
+        ss_pp=ss_pp,
+        final_pp=final_pp,
+        final_score=final_score,
+        final_accuracy=final_acc,
+        final_max_combo=final_max_combo,
+        final_counts=final_counts,
+        final_grade=final_grade,
+        final_ur=final_ur,
+        hit_error_points=hit_error_points,
+        hp_curve=hp_curve,
+    )

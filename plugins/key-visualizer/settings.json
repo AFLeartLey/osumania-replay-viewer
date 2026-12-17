@@ -1,0 +1,27 @@
+[
+  {
+    "uniqueID": "renderMode",
+    "type": "options",
+    "title": "绘制模式",
+    "value": "window",
+    "options": [
+      { "value": "window", "label": "窗口模式" },
+      { "value": "on_lane", "label": "轨道模式" }
+    ]
+  },
+  {
+    "uniqueID": "barStyle",
+    "type": "options",
+    "title": "绘制样式",
+    "value": "filled",
+    "options": [
+      { "value": "filled", "label": "实心填充" },
+      { "value": "hollow", "label": "空心长方形" }
+    ]
+  },
+  { "uniqueID": "borderWidth", "type": "number", "title": "边框粗细 (px)", "value": 2, "min": 1, "max": 8, "step": 1 },
+  { "uniqueID": "laneColor", "type": "color", "title": "绘制颜色", "value": "#00E5FF" },
+  { "uniqueID": "laneOpacity", "type": "number", "title": "轨道透明度", "value": 0.45, "min": 0.05, "max": 1.0, "step": 0.05 },
+  { "uniqueID": "showHitMarkers", "type": "checkbox", "title": "判定标记", "value": true },
+  { "uniqueID": "scrollWindowMs", "type": "number", "title": "时间跨度 (ms)", "value": 1600, "min": 500, "max": 3500, "step": 100 }
+]

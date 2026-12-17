@@ -1,0 +1,5 @@
+Name: Hit Error Scatter
+Author: OM Replay Renderer
+Resolution: 420x190
+CompatibleWith: tosu
+Description: Time vs Hit Offset scatter plot color-coded by osu!mania judgement.

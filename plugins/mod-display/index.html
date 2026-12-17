@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="/web/shared/plugin_md3.css" />
+  <style>
+    .wrap {
+      width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+      padding: 6px 10px;
+      flex-wrap: wrap;
+    }
+    .mod-pill {
+      background: var(--md-surface);
+      border: 1px solid var(--md-outline);
+      color: var(--md-on-surface);
+      border-radius: 12px;
+      padding: 6px 12px;
+      font-size: 14px;
+      font-weight: 700;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .mod-pill.nm { opacity: 0.72; }
+    .mod-icon {
+      display: block;
+      object-fit: contain;
+      filter: drop-shadow(0 3px 8px rgba(0,0,0,0.45));
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="wrap"></div>
+  <script src="/web/shared/plugin_md3.js"></script>
+  <script>
+    const wrap = document.getElementById('wrap');
+    let lastSig = '';
+
+    window.connectTosuV2((data, settings) => {
+      const mode = settings.displayMode || 'skin_icon';
+      const showNm = settings.showNoMod !== false;
+      const iconSize = Number(settings.iconSize ?? 44);
+      const skinId = data?.om?.skinId || '__default__';
+      const mods = data?.om?.mods || data?.play?.mods?.array || [];
+
+      const sig = JSON.stringify({ mode, showNm, iconSize, skinId, mods: mods.map(m => m.short) });
+      if (sig === lastSig) return;
+      lastSig = sig;
+      wrap.innerHTML = '';
+
+      if (!mods.length) {
+        if (showNm) {
+          const pill = document.createElement('div');
+          pill.className = 'mod-pill nm mono';
+          pill.textContent = mode === 'text_full' ? 'No Mod' : 'NM';
+          wrap.appendChild(pill);
+        }
+        return;
+      }
+
+      for (const m of mods) {
+        if (mode === 'text_short' || mode === 'text_full') {
+          const pill = document.createElement('div');
+          pill.className = 'mod-pill';
+          pill.textContent = mode === 'text_full' ? (m.name || m.short) : m.short;
+          wrap.appendChild(pill);
+        } else {
+          const img = document.createElement('img');
+          img.className = 'mod-icon';
+          img.style.height = iconSize + 'px';
+          const apiMode = mode === 'skin_icon' ? 'skin' : 'default';
+          img.src = `/api/mods/icon/${encodeURIComponent(m.short)}?mode=${apiMode}&icon=${encodeURIComponent(m.icon || '')}&skin=${encodeURIComponent(skinId)}`;
+          img.alt = m.short;
+          wrap.appendChild(img);
+        }
+      }
+    });
+  </script>
+</body>
+</html>

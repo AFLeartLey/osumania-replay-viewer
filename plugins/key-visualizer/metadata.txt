@@ -1,0 +1,5 @@
+Name: Key Input Visualizer (ManiaRTRender)
+Author: OM Replay Renderer
+Resolution: 270x340
+CompatibleWith: tosu
+Description: Real-time key input bar & hit marker visualizer inspired by Mania-Visualization-Project/ManiaRTRender, supporting both floating Window mode and On-Lane direct rendering.

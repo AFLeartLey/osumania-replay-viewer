@@ -1,0 +1,16 @@
+[
+  {
+    "uniqueID": "displayMode",
+    "type": "options",
+    "title": "样式",
+    "value": "skin_icon",
+    "options": [
+      { "value": "skin_icon", "label": "皮肤图标" },
+      { "value": "default_icon", "label": "默认图标" },
+      { "value": "text_short", "label": "简称" },
+      { "value": "text_full", "label": "全称" }
+    ]
+  },
+  { "uniqueID": "showNoMod", "type": "checkbox", "title": "无 Mod 显示 NM", "value": true },
+  { "uniqueID": "iconSize", "type": "number", "title": "图标尺寸", "value": 44, "min": 24, "max": 80, "step": 2 }
+]

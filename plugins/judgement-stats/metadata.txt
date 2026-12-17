@@ -1,0 +1,5 @@
+Name: Judgement Stats
+Author: OM Replay Renderer
+Resolution: 270x215
+CompatibleWith: tosu
+Description: Real-time osu!mania judgement breakdown (300g, 300, 200, 100, 50, Miss) and MA ratio.

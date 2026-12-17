@@ -1,0 +1,15 @@
+{
+  "id": "hit-error-scatter",
+  "name": "打击分布",
+  "author": "OM Replay Renderer",
+  "description": "以歌曲时间为横轴、打击偏移(ms)为纵轴的实时散点图，不同判定使用不同颜色。",
+  "builtin": true,
+  "order": 5,
+  "default_enabled": true,
+  "default_show_on_results": true,
+  "default_x": 1472,
+  "default_y": 862,
+  "default_width": 420,
+  "default_height": 190,
+  "default_opacity": 0.94
+}

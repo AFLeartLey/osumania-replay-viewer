@@ -1,0 +1,140 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="/web/shared/plugin_md3.css" />
+  <style>
+    .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-shrink: 0; }
+    .kps-badge {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      border-radius: 999px;
+      padding: 2px 10px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    canvas { width: 100%; flex: 1; min-height: 0; display: block; border-radius: 10px; background: rgba(8, 10, 16, 0.65); }
+  </style>
+</head>
+<body>
+  <div class="md3-card">
+    <div class="head">
+      <span class="label-sm">Key Visualizer</span>
+      <span class="kps-badge mono" id="kpsVal">0 KPS</span>
+    </div>
+    <canvas id="cv"></canvas>
+  </div>
+  <script src="/web/shared/plugin_md3.js"></script>
+  <script>
+    const cv = document.getElementById('cv');
+    const ctx = cv.getContext('2d');
+    const elKps = document.getElementById('kpsVal');
+    const JCOLORS = {
+      '300g': '#8BE9FD',
+      '300': '#FFD866',
+      '200': '#69F0AE',
+      '100': '#56B6FF',
+      '50': '#D09BFF',
+      'miss': '#FF6E7A',
+    };
+
+    window.connectTosuV2((data, settings) => {
+      const om = data?.om;
+      if (!om) return;
+      elKps.textContent = `${om.kps ?? 0} KPS`;
+
+      const rect = cv.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(100, Math.round(rect.width * dpr));
+      const h = Math.max(100, Math.round(rect.height * dpr));
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      ctx.clearRect(0, 0, w, h);
+
+      const keys = Math.max(1, Number(om.keyCount ?? 4));
+      const keyMask = Number(om.keyMask ?? 0);
+      const tNow = Number(om.timeMs ?? 0);
+      const spanMs = Math.max(500, Number(settings.scrollWindowMs ?? 1600));
+      const barColor = settings.laneColor || '#00E5FF';
+      const showMarkers = settings.showHitMarkers !== false;
+      const barStyle = settings.barStyle || 'filled';
+      const borderW = Math.max(1, Number(settings.borderWidth ?? 2)) * dpr;
+
+      const padX = 8 * dpr;
+      const capH = 24 * dpr;
+      const capY = 5 * dpr;
+      const trackTop = capY + capH + 4 * dpr;
+      const trackH = Math.max(20, h - trackTop - 5 * dpr);
+      const colW = (w - padX * 2) / keys;
+      const gap = Math.max(2 * dpr, colW * 0.12);
+
+      // Lane backgrounds
+      for (let c = 0; c < keys; c++) {
+        const x = padX + c * colW;
+        ctx.fillStyle = 'rgba(255,255,255,0.035)';
+        ctx.fillRect(x + gap / 2, trackTop, colW - gap, trackH);
+      }
+
+      // Scrolling key press intervals: TOP -> BOTTOM (ManiaRTRender direction!)
+      const intervals = om.keyIntervals || [];
+      ctx.fillStyle = barColor;
+      ctx.strokeStyle = barColor;
+      ctx.lineWidth = borderW;
+      ctx.globalAlpha = barStyle === 'hollow' ? 0.92 : 0.85;
+      for (const iv of intervals) {
+        if (iv.col < 0 || iv.col >= keys) continue;
+        const ageStart = tNow - iv.start;
+        const ageEnd = tNow - iv.end;
+        if (ageEnd > spanMs) continue;
+        const yTop = trackTop + Math.max(0, ageEnd / spanMs) * trackH;
+        const yBot = trackTop + Math.min(1, ageStart / spanMs) * trackH;
+        const x = padX + iv.col * colW + gap / 2 + 1;
+        const bw = Math.max(2, colW - gap - 2);
+        const bh = Math.max(2 * dpr, yBot - yTop);
+        if (barStyle === 'hollow') {
+          if (bw <= borderW || bh <= borderW) {
+            ctx.fillRect(x, yTop, bw, bh);
+          } else {
+            ctx.strokeRect(x + borderW / 2, yTop + borderW / 2, bw - borderW, bh - borderW);
+          }
+        } else {
+          ctx.beginPath();
+          ctx.roundRect(x, yTop, bw, bh, 4 * dpr);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1.0;
+
+      // Hit judgement markers scrolling TOP -> BOTTOM
+      if (showMarkers) {
+        const markers = om.recentHitMarkers || [];
+        for (const m of markers) {
+          if (m.col < 0 || m.col >= keys) continue;
+          const age = tNow - m.t;
+          if (age < 0 || age > spanMs) continue;
+          const ym = trackTop + (age / spanMs) * trackH;
+          const x = padX + m.col * colW + gap / 2;
+          ctx.fillStyle = JCOLORS[m.j] || '#FFFFFF';
+          ctx.fillRect(x, ym - 1.5 * dpr, colW - gap, 3 * dpr);
+        }
+      }
+
+      // Top active keycaps (ManiaRTRender receptor line at top)
+      for (let c = 0; c < keys; c++) {
+        const pressed = Boolean(keyMask & (1 << c));
+        const x = padX + c * colW + gap / 2;
+        const bw = colW - gap;
+        ctx.fillStyle = pressed ? barColor : 'rgba(255,255,255,0.14)';
+        ctx.beginPath();
+        ctx.roundRect(x, capY, bw, capH, 6 * dpr);
+        ctx.fill();
+
+        ctx.fillStyle = pressed ? '#0D1018' : 'rgba(255,255,255,0.85)';
+        ctx.font = `700 ${11 * dpr}px OMMono, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`K${c + 1}`, x + bw / 2, capY + capH / 2);
+      }
+    });
+  </script>
+</body>
+</html>

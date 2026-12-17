@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="/web/shared/plugin_md3.css" />
+  <style>
+    .top-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .pp-main { font-size: 38px; font-weight: 800; line-height: 1.05; color: var(--md-primary); }
+    .pp-unit { font-size: 15px; font-weight: 700; opacity: 0.85; margin-left: 4px; }
+    .sub-row { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+    .chip {
+      background: var(--md-surface-high);
+      border: 1px solid var(--md-outline);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .chip b { color: var(--md-on-surface); }
+    .chip span { color: var(--md-on-surface-variant); }
+  </style>
+</head>
+<body>
+  <div class="md3-card">
+    <div class="top-row">
+      <div class="label-sm">Performance</div>
+      <div class="label-sm mono" id="srBadge">★ 0.00</div>
+    </div>
+    <div style="display:flex;align-items:baseline;margin-top:2px;">
+      <span class="pp-main mono" id="ppCur">0.0</span>
+      <span class="pp-unit">pp</span>
+    </div>
+    <div class="sub-row">
+      <div class="chip" id="fcChip"><span>FC</span><b class="mono" id="ppFc">0.0</b></div>
+      <div class="chip" id="ssChip"><span>SS</span><b class="mono" id="ppSs">0.0</b></div>
+    </div>
+  </div>
+  <script src="/web/shared/plugin_md3.js"></script>
+  <script>
+    const elCur = document.getElementById('ppCur');
+    const elFc = document.getElementById('ppFc');
+    const elSs = document.getElementById('ppSs');
+    const elSr = document.getElementById('srBadge');
+    const fcChip = document.getElementById('fcChip');
+    const ssChip = document.getElementById('ssChip');
+
+    window.connectTosuV2((data, settings) => {
+      const dec = Math.max(0, Math.min(2, Number(settings.decimals ?? 1)));
+      const showFc = settings.showFcPp !== false;
+      const showSs = settings.showSsPp !== false;
+      fcChip.style.display = showFc ? 'inline-flex' : 'none';
+      ssChip.style.display = showSs ? 'inline-flex' : 'none';
+
+      const ppCur = Number(data?.play?.pp?.current ?? data?.gameplay?.pp?.current ?? 0);
+      const ppFc = Number(data?.play?.pp?.fc ?? data?.gameplay?.pp?.fc ?? 0);
+      const ppSs = Number(data?.performance?.accuracy?.['100'] ?? data?.gameplay?.pp?.maxThisPlay ?? 0);
+      const sr = Number(data?.beatmap?.stats?.stars?.total ?? 0);
+
+      elCur.textContent = ppCur.toFixed(dec);
+      elFc.textContent = ppFc.toFixed(dec);
+      elSs.textContent = ppSs.toFixed(dec);
+      elSr.textContent = `★ ${sr.toFixed(2)}`;
+    });
+  </script>
+</body>
+</html>

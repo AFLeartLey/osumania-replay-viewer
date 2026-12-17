@@ -1,0 +1,4 @@
+[
+  { "uniqueID": "showMeanOffset", "type": "checkbox", "title": "平均偏移", "value": true },
+  { "uniqueID": "showConverted", "type": "checkbox", "title": "换算后 UR", "value": true }
+]

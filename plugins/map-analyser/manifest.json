@@ -1,0 +1,15 @@
+{
+  "id": "map-analyser",
+  "name": "歌曲难度分析",
+  "author": "OM Replay Renderer",
+  "description": "osumania_map_analyser",
+  "builtin": true,
+  "order": 6,
+  "default_enabled": true,
+  "default_show_on_results": true,
+  "default_x": 1472,
+  "default_y": 546,
+  "default_width": 420,
+  "default_height": 302,
+  "default_opacity": 0.94
+}

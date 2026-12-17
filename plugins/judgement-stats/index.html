@@ -1,0 +1,77 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="/web/shared/plugin_md3.css" />
+  <style>
+    .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .grid { display: flex; flex-direction: column; gap: 4px; flex: 1; justify-content: center; }
+    .grid.compact { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 3px 8px; border-radius: 8px; background: var(--md-surface-high);
+      font-size: 13px;
+    }
+    .tag { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .val { font-weight: 700; font-size: 14px; }
+    .ratio { margin-top: 6px; font-size: 11px; color: var(--md-on-surface-variant); display: flex; justify-content: space-between; }
+    .ratio b { color: var(--md-primary); }
+  </style>
+</head>
+<body>
+  <div class="md3-card">
+    <div class="head">
+      <span class="label-sm">Judgements</span>
+      <span class="label-sm mono" id="totalHits">0 hits</span>
+    </div>
+    <div class="grid" id="grid">
+      <div class="row"><span class="tag"><i class="dot" style="background:#8BE9FD"></i>MAX</span><span class="val mono" id="cGeki">0</span></div>
+      <div class="row"><span class="tag"><i class="dot" style="background:#FFD866"></i>300</span><span class="val mono" id="c300">0</span></div>
+      <div class="row"><span class="tag"><i class="dot" style="background:#69F0AE"></i>200</span><span class="val mono" id="cKatu">0</span></div>
+      <div class="row"><span class="tag"><i class="dot" style="background:#56B6FF"></i>100</span><span class="val mono" id="c100">0</span></div>
+      <div class="row"><span class="tag"><i class="dot" style="background:#D09BFF"></i>50</span><span class="val mono" id="c50">0</span></div>
+      <div class="row"><span class="tag"><i class="dot" style="background:#FF6E7A"></i>MISS</span><span class="val mono" id="cMiss">0</span></div>
+    </div>
+    <div class="ratio" id="ratioRow">
+      <span>MA Ratio (300g / 300)</span>
+      <b class="mono" id="ratioVal">∞ : 1</b>
+    </div>
+  </div>
+  <script src="/web/shared/plugin_md3.js"></script>
+  <script>
+    const elGeki = document.getElementById('cGeki');
+    const el300 = document.getElementById('c300');
+    const elKatu = document.getElementById('cKatu');
+    const el100 = document.getElementById('c100');
+    const el50 = document.getElementById('c50');
+    const elMiss = document.getElementById('cMiss');
+    const elTotal = document.getElementById('totalHits');
+    const elRatioRow = document.getElementById('ratioRow');
+    const elRatioVal = document.getElementById('ratioVal');
+    const grid = document.getElementById('grid');
+
+    window.connectTosuV2((data, settings) => {
+      grid.classList.toggle('compact', Boolean(settings.compact));
+      elRatioRow.style.display = settings.showRatio !== false ? 'flex' : 'none';
+
+      const h = data?.play?.hits || data?.gameplay?.hits || {};
+      const g = Number(h.geki ?? 0);
+      const n300 = Number(h['300'] ?? 0);
+      const k = Number(h.katu ?? 0);
+      const n100 = Number(h['100'] ?? 0);
+      const n50 = Number(h['50'] ?? 0);
+      const miss = Number(h['0'] ?? h.miss ?? 0);
+
+      elGeki.textContent = g;
+      el300.textContent = n300;
+      elKatu.textContent = k;
+      el100.textContent = n100;
+      el50.textContent = n50;
+      elMiss.textContent = miss;
+      elTotal.textContent = `${g + n300 + k + n100 + n50 + miss} hits`;
+      elRatioVal.textContent = n300 > 0 ? `${(g / n300).toFixed(2)} : 1` : (g > 0 ? '∞ : 1' : '0.00 : 1');
+    });
+  </script>
+</body>
+</html>
