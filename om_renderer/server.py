@@ -280,6 +280,8 @@ class AppState:
                 "name": self.skin.name if self.skin else "osu!stable Default",
             },
             "timeline": self.timeline_bounds(),
+            "markers": [[round(ev.time), ev.judgement, ev.combo_break, ev.column + 1]
+                        for ev in self.sim.hit_events],
         }
 
     def build_frame_bundle(self, time_ms: float) -> Optional[Dict[str, Any]]:

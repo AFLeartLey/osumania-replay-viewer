@@ -2,6 +2,7 @@
 
 import { api } from './api.js';
 import { applyMd3Theme } from './theme.js';
+import { createMarkers } from './markers.js';
 import { createPlayer } from './player.js';
 import { PreviewController } from './preview.js';
 import { PluginsUI } from './plugins_ui.js';
@@ -75,6 +76,7 @@ const pluginsUI = new PluginsUI({
 // ------------------------------------------------------------------
 
 const player = createPlayer(preview, fmtTime);
+const markers = createMarkers(player, fmtTime);
 
 function setRenderLocked(locked) {
   if (locked) player.pause();
@@ -233,6 +235,7 @@ function populateSkins(skins, selectedId) {
 function renderSessionInfo(session) {
   currentSession = session;
   player.load(session);
+  markers.load(session);
   if (!session || !session.loaded) {
     $('bmTitle').textContent = '未选择谱面';
     $('bmMeta').textContent = '—';
