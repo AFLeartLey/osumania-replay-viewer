@@ -481,3 +481,7 @@ body.is-rendering .editable-section { opacity: 0.72; }
 summary { font-size:13px; color:var(--md-on-surface-var); cursor:pointer; }
 #markOptions > div { display:flex; align-items:center; gap:4px; }
 #markOptions input[type=color] { padding:0; width:26px; height:24px; border:0; cursor:pointer; }
+.info-report { font-size:13px; line-height:1.65; color:var(--md-on-surface-var); margin:10px 0; overflow-wrap:anywhere; }
+.combo-segments { max-height:6.6em; overflow:auto; }
+.info-grid > .card { min-width:0; }
+#clipStart, #clipEnd { width:125px; }

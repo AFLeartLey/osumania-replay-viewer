@@ -2,6 +2,7 @@
 
 import { api } from './api.js';
 import { applyMd3Theme } from './theme.js';
+import { displayReports } from './reports.js';
 import { createMarkers } from './markers.js';
 import { createPlayer } from './player.js';
 import { PreviewController } from './preview.js';
@@ -254,6 +255,7 @@ function renderSessionInfo(session) {
   player.load(session);
   markers.load(session);
   if (!session || !session.loaded) {
+    displayReports(null);
     $('bmTitle').textContent = '未选择谱面';
     $('bmMeta').textContent = '—';
     $('bmBgImg').style.display = 'none';
@@ -312,6 +314,7 @@ function renderSessionInfo(session) {
     <div class="judge-cell"><span style="color:#FF6E7A;font-weight:700;">MISS</span><b class="mono">${h.miss ?? 0}</b></div>
   `;
 
+  displayReports(session);
   const scrub = $('previewScrubber');
   scrub.min = Math.round(tl.start_ms);
   scrub.max = Math.round(tl.total_end_ms);

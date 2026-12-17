@@ -268,6 +268,11 @@ class AppState:
             "replay": {
                 **self.replay.to_summary(),
                 "simulated_score": self.sim.final_score,
+                "combo_segments": self.sim.combo_segments,
+                "combo_score": self.sim.combo_score,
+                "combo_score_max": self.sim.combo_score_max,
+                "counts_match": self.sim.final_counts == self.replay.to_summary()["hits"],
+                "combo_match": self.sim.final_max_combo == self.replay.max_combo,
                 "simulated_accuracy": round(self.sim.final_accuracy, 2),
                 "simulated_ur": round(self.sim.final_ur, 2),
                 "simulated_pp": round(self.sim.final_pp, 1),
@@ -554,6 +559,13 @@ def create_app(port: int = 24050) -> Flask:
         if state.beatmap and state.beatmap.background_path and state.beatmap.background_path.is_file():
             return send_file(state.beatmap.background_path)
         return ("No background", 404)
+
+    @app.route("/api/beatmap/patterns/<digest>")
+    def pattern_source(digest):
+        bm = state.beatmap
+        if not bm or bm.md5 != digest or Path(bm.path).suffix.lower() != ".osu":
+            return "", 404
+        return send_file(Path(bm.path).resolve(), mimetype="text/plain", max_age=0)
 
     @app.route("/api/preview/music")
     def preview_music():
