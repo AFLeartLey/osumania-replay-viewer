@@ -118,6 +118,10 @@ def _tint_bgra(img: np.ndarray, rgba: Tuple[int, int, int, int]) -> np.ndarray:
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
+def _key_edge_px(value: float, scale: float) -> int:
+    return max(1, round(min(16, value) * scale)) if value > 0 else 0
+
+
 class ScrollTimeline:
     """Piecewise-linear osu!stable SV/BPM scroll integral for exact note Y positioning."""
 
@@ -617,6 +621,11 @@ class NativeManiaRenderer:
         if self.mania.keys_under_notes:
             _draw_receptors()
 
+        show_keys = self.on_lane_key_cfg.get("enabled")
+        below_notes = self.on_lane_key_cfg.get("below_notes", False)
+        if show_keys and below_notes:
+            self._render_on_lane_key_overlay(frame, time_ms, cur_pos)
+
         # 3. Notes & Hold Notes (LNs) using O(log N) bisect bounds
         has_hd = bool(self.replay.mods & (1 << 3))
         has_fi = bool(self.replay.mods & (1 << 20))
@@ -758,7 +767,7 @@ class NativeManiaRenderer:
             self._apply_visual_mods(frame, has_hd, has_fi, has_fl)
 
         # 5. On-lane Key Visualizer overlay (drawn on exact beatmap timeline, after visual mods)
-        if self.on_lane_key_cfg.get("enabled"):
+        if show_keys and not below_notes:
             self._render_on_lane_key_overlay(frame, time_ms, cur_pos)
 
         if not self.mania.keys_under_notes:
@@ -799,6 +808,11 @@ class NativeManiaRenderer:
         show_markers = bool(cfg.get("show_hit_markers", True))
         bar_style = str(cfg.get("bar_style", "filled")).lower()
         bw = max(1, int(round(float(cfg.get("border_width", 2)) * (self.H / 1080.0))))
+        width = min(100, max(5, float(cfg.get("bar_width", 75)))) / 100
+        press = _key_edge_px(cfg.get("press_thickness", 2), self.H / 1080)
+        release = _key_edge_px(cfg.get("release_thickness", 2), self.H / 1080)
+        press_color = tuple(round(c * 0.7) for c in (cb, cg, cr))
+        release_color = tuple((c + 255) // 2 for c in (cb, cg, cr))
 
         past_ms = 2000.0
         future_ms = 8000.0
@@ -828,9 +842,9 @@ class NativeManiaRenderer:
                         continue
                     if yb <= yt:
                         continue
-                pad = max(2, self.col_w[col] // 8)
-                x1 = self.col_x[col] + pad
-                x2 = max(x1 + 1, self.col_x[col] + self.col_w[col] - pad)
+                bar_w = max(1, round(self.col_w[col] * width))
+                x1 = self.col_x[col] + (self.col_w[col] - bar_w) // 2
+                x2 = x1 + bar_w
 
                 if bar_style == "hollow":
                     draw_top = raw_top >= 0.0
@@ -850,15 +864,11 @@ class NativeManiaRenderer:
                 else:
                     _fill_rect_alpha(frame, x1, yt, x2, yb, (cb, cg, cr), opacity)
 
-                    # Crisp 2px leading-edge tick at exact key-down timestamp
-                    if 0.0 <= y_start <= float(self.H):
-                        yp = int(round(y_start))
-                        if not self.upside_down:
-                            et, eb = max(0, yp - 2), yp
-                        else:
-                            et, eb = yp, min(self.H, yp + 2)
-                        if eb > et:
-                            _fill_rect_alpha(frame, x1, et, x2, eb, (cb, cg, cr), min(1.0, opacity + 0.30))
+                # Keep each edge anchored to its actual timestamp when clipped or inverted.
+                for y, size, color in ((y_start, press, press_color), (y_end, release, release_color)):
+                    if size and 0 <= y <= self.H:
+                        top = yt if y == raw_top else max(yt, yb - size)
+                        _fill_rect_alpha(frame, x1, top, x2, min(top + size, yb), color, min(1.0, opacity + 0.30))
 
         if show_markers and self._onlane_marker_times:
             j_colors = {

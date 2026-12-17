@@ -176,6 +176,11 @@ export class PluginsUI {
     const customBox = this.editorEl.querySelector('#plgCustomSettings');
     const schema = p.settings_schema || [];
     for (const s of schema) {
+      if (p.id === 'key-visualizer') {
+        if (!isOnLane && ['laneLayer', 'laneOpacity'].includes(s.id)) continue;
+        if (isOnLane && s.id === 'scrollWindowMs') continue;
+        if (s.id === 'borderWidth' && cfg.settings?.barStyle !== 'hollow') continue;
+      }
       const curVal = cfg.settings && s.id in cfg.settings ? cfg.settings[s.id] : s.value;
       const commitSetting = async (val) => {
         try {

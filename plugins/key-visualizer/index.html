@@ -58,6 +58,9 @@
       const showMarkers = settings.showHitMarkers !== false;
       const barStyle = settings.barStyle || 'filled';
       const borderW = Math.max(1, Number(settings.borderWidth ?? 2)) * dpr;
+      const widthRatio = Math.min(100, Math.max(5, Number(settings.barWidth ?? 75))) / 100;
+      const press = Math.min(16, Math.max(0, Number(settings.pressThickness ?? 2))) * dpr;
+      const release = Math.min(16, Math.max(0, Number(settings.releaseThickness ?? 2))) * dpr;
 
       const padX = 8 * dpr;
       const capH = 24 * dpr;
@@ -87,9 +90,10 @@
         if (ageEnd > spanMs) continue;
         const yTop = trackTop + Math.max(0, ageEnd / spanMs) * trackH;
         const yBot = trackTop + Math.min(1, ageStart / spanMs) * trackH;
-        const x = padX + iv.col * colW + gap / 2 + 1;
-        const bw = Math.max(2, colW - gap - 2);
-        const bh = Math.max(2 * dpr, yBot - yTop);
+        const bw = Math.max(1, (colW - gap) * widthRatio);
+        const x = padX + (iv.col + 0.5) * colW - bw / 2;
+        const bh = Math.min(trackTop + trackH - yTop, Math.max(2 * dpr, yBot - yTop));
+        if (bh <= 0) continue;
         if (barStyle === 'hollow') {
           if (bw <= borderW || bh <= borderW) {
             ctx.fillRect(x, yTop, bw, bh);
@@ -101,6 +105,18 @@
           ctx.roundRect(x, yTop, bw, bh, 4 * dpr);
           ctx.fill();
         }
+        ctx.save();
+        ctx.globalAlpha = 1;
+        if (press && ageStart <= spanMs) {
+          const size = Math.min(bh, press);
+          ctx.fillStyle = `color-mix(in srgb, ${barColor} 70%, black)`;
+          ctx.fillRect(x, yTop + bh - size, bw, size);
+        }
+        if (release && !iv.active) {
+          ctx.fillStyle = `color-mix(in srgb, ${barColor} 50%, white)`;
+          ctx.fillRect(x, yTop, bw, Math.min(bh, release));
+        }
+        ctx.restore();
       }
       ctx.globalAlpha = 1.0;
 

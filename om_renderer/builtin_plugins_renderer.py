@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .beatmap import Beatmap
 from .config import find_fonts
-from .native_renderer import _alpha_blit
+from .native_renderer import _alpha_blit, _key_edge_px
 from .replay import ReplayData, decode_mods
 from .simulator import SimulationResult
 from .skin import Skin
@@ -822,6 +822,11 @@ class BuiltinPluginsRenderer:
             "bar_solid_bgra": (*_rgb_to_bgr(bar_rgb), 255),
             "bar_style": bar_style,
             "border_w": border_w,
+            "bar_width": min(100, max(5, float(s.get("barWidth", 75)))) / 100,
+            "press": _key_edge_px(float(s.get("pressThickness", 2)), u),
+            "release": _key_edge_px(float(s.get("releaseThickness", 2)), u),
+            "press_color": (*(round(c * 0.7) for c in _rgb_to_bgr(bar_rgb)), 255),
+            "release_color": (*((c + 255) // 2 for c in _rgb_to_bgr(bar_rgb)), 255),
             "show_markers": show_markers,
             "box_x1": box_x1,
             "inner_pad": inner_pad,
@@ -864,8 +869,9 @@ class BuiltinPluginsRenderer:
             yb_c = min(track_bot, yb)
             if yb_c < yt or yt > track_bot:
                 continue
-            x1 = int(round(bx1 + ip + iv.column * col_w + gap / 2.0 + 1))
-            x2 = max(x1 + 1, int(round(bx1 + ip + (iv.column + 1) * col_w - gap / 2.0 - 1)))
+            bar_w = max(1, round((col_w - gap) * kv["bar_width"]))
+            x1 = round(bx1 + ip + (iv.column + 0.5) * col_w - bar_w / 2)
+            x2 = x1 + bar_w - 1
 
             if bar_style == "hollow":
                 col_edge = kv["bar_solid_bgra"]
@@ -885,6 +891,10 @@ class BuiltinPluginsRenderer:
                         cv2.rectangle(out, (x2 - bw + 1, vy1), (x2, vy2), col_edge, -1)
             else:
                 cv2.rectangle(out, (x1, yt), (x2, yb_c), kv["bar_bgra"], -1)
+            if kv["press"] and age_start <= span_ms:
+                out[max(yt, yb_c - kv["press"] + 1):yb_c + 1, x1:x2 + 1] = kv["press_color"]
+            if kv["release"] and age_end >= 0:
+                out[yt:min(yt + kv["release"], yb_c + 1), x1:x2 + 1] = kv["release_color"]
 
         # Hit markers: TOP -> BOTTOM!
         if kv["show_markers"]:
