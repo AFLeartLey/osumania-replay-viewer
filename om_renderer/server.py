@@ -290,7 +290,7 @@ class AppState:
                         for ev in self.sim.hit_events],
         }
 
-    def build_frame_bundle(self, time_ms: float) -> Optional[Dict[str, Any]]:
+    def build_frame_bundle(self, time_ms: float, include_analysis: bool = True) -> Optional[Dict[str, Any]]:
         with self.lock:
             if not (self.beatmap and self.replay and self.sim and self.analysis is not None):
                 return None
@@ -304,6 +304,7 @@ class AppState:
                 self.analysis,
                 time_ms,
                 is_results=is_results,
+                include_static_analysis=include_analysis,
                 skin_name=self.skin.name if self.skin else "osu!stable Default",
                 skin_id=self.skin_id,
                 theme=self.cfg.get("theme", {}),
@@ -603,7 +604,7 @@ def create_app(port: int = 24050) -> Flask:
     @app.route("/api/preview/state")
     def api_preview_state():
         time_ms = float(request.args.get("time_ms", cfg.get("preview_time_ms", 5000)))
-        bundle = state.build_frame_bundle(time_ms)
+        bundle = state.build_frame_bundle(time_ms, request.args.get("compact") != "1")
         if not bundle:
             return jsonify({"loaded": False}), 404
         return jsonify(bundle)

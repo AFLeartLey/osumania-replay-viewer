@@ -243,6 +243,7 @@ export class PreviewController {
   }
 
   async refresh(timeMs = this.currentTimeMs, playing = false) {
+    clearTimeout(this._refreshTimer);
     const ticket = this.ticket = (this.ticket || 0) + 1;
     this.currentTimeMs = timeMs;
     try {
@@ -255,6 +256,7 @@ export class PreviewController {
         })
       ]);
       if (ticket !== this.ticket) return;
+      if (bundle?.v2?.om && this.analysis) bundle.v2.om.analysis = this.analysis;
       this.lastBundle = bundle;
       this.emptyEl.style.display = 'none';
       this.imgEl.style.display = 'block';

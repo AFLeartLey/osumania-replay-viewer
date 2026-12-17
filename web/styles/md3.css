@@ -475,6 +475,13 @@ input[type="range"] {
 /* Lock overlay visual cue when rendering */
 body.is-rendering .editable-section { opacity: 0.72; }
 
+#reviewMarks { display:grid; gap:4px; }
+#reviewMarks button {
+  font:inherit; font-size:13px; color:inherit; text-align:left; cursor:pointer;
+  padding:9px 12px; border:0; border-left:4px solid; border-radius:5px;
+  background:var(--md-surface-med); font-variant-numeric:tabular-nums;
+}
+#reviewMarks button:hover { background:var(--md-secondary-container); }
 .time-track { flex:1; min-width:180px; display:grid; gap:2px; }
 .time-track input { width:100%; margin:0; }
 #marks { width:calc(100% - 16px); margin:0 8px; height:18px; cursor:pointer; color:var(--md-outline); }

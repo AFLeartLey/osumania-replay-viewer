@@ -31,7 +31,7 @@ export const api = {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ replay_path: replayPath, beatmap_path: beatmapPath, skin_id: skinId }),
   }),
-  getPreviewState: (timeMs) => request(`/api/preview/state?time_ms=${encodeURIComponent(timeMs)}`),
+  getPreviewState: (timeMs) => request(`/api/preview/state?compact=1&time_ms=${encodeURIComponent(timeMs)}`),
   listPlugins: () => request('/api/plugins'),
   updatePlugin: (pid, patch) => request(`/api/plugins/${encodeURIComponent(pid)}`, {
     method: 'POST',

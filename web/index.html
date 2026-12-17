@@ -146,6 +146,16 @@
           <p class="card-sub" id="watchStatus">请先在「目录与回放」中选择回放</p>
           <div class="card-sub">空格播放或暂停 · ← → 前后跳转 5 秒 · 拖动画面下方的时间轴定位</div>
         </section>
+        <section class="card">
+          <div class="card-header"><div class="card-title">判定定位</div><span class="card-sub">[ 上一处 · ] 下一处</span></div>
+          <p class="card-sub">与时间轴筛选同步。点选一行可从判定前 1 秒开始复查。</p>
+          <div id="reviewMarks"></div>
+          <div class="watch-row">
+            <button id="earlierMarks" class="btn btn-sm btn-outlined">上一页</button>
+            <span class="card-sub" id="markPage"></span>
+            <button id="laterMarks" class="btn btn-sm btn-outlined">下一页</button>
+          </div>
+        </section>
       </div>
 
       <!-- TAB 1: osu! Directory & Replays -->

@@ -252,6 +252,7 @@ function updateClip() {
 
 function renderSessionInfo(session) {
   currentSession = session;
+  preview.analysis = session?.analysis;
   player.load(session);
   markers.load(session);
   if (!session || !session.loaded) {
