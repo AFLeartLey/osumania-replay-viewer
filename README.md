@@ -4,7 +4,19 @@
 
 ---
 
-## 环境要求与安装
+## Windows 桌面版
+
+双击 `dist/OMReplayRenderer.exe` 即可启动。程序内置 FFmpeg，窗口依赖系统 WebView2。构建方法、运行时要求与日志路径见 [BUILD.md](BUILD.md)。
+
+## 查看回放与导出片段
+
+1. 在「目录与回放」加载回放。切到「查看」，按空格播放或暂停，左右方向键前后移动 5 秒。「停止」回到预览起点。音乐随倍速变调，播放速度会叠加 DT 或 HT。查看时使用谱面音乐，导出时另行混入打击音效。
+2. 在预览下方展开「判定标记与颜色」。默认只标记模拟断连。点彩条或按 `[`、`]` 定位到选中类别的前后判定。查看页列表可定位到判定前 1 秒。筛选、颜色和信息卡显示项保存在当前浏览器或 WebView 的本地存储。
+3. 在「导出」拖动预览时间轴，分别点起点和终点旁的「用当前时间」，或直接输入谱面时间，单位为毫秒。终点不包含在片段中。导出使用整首模拟和混音，保留切入点之前的连击、分数与插件统计。外部插件需要先推送切入点之前的帧，长曲可能耗时。
+4. 在信息卡底部选择要显示的字段。键型分析使用随附的 [ManiaMapAnalyser 模块](web/vendor/mania-patterns/README.md)。额外的 LN Chordjack 计数为间隔不超过 250 毫秒且至少有一轨重复的相邻长按和弦对。连击段由模拟得到。完整匹配谱面的 ScoreV2 记录可从总分扣除准度分来估算连击分，存在取整误差。缺少完整记录时显示模拟值。ScoreV1 没有固定连击总分。
+5. 「插件」中的按键可视化支持调整宽度、按下与松开标线粗细。轨道内模式还可选择在音符上方或下方绘制。
+
+## 源码环境要求与安装
 
 1. **Python 3.10+**（推荐使用虚拟环境 `.venv`）
 2. **FFmpeg**：用于音频混音与视频编码（支持在系统 `PATH` 中自动查找或在控制台配置可执行文件路径；GPU 编码需对应显卡驱动与带 `h264_nvenc` / `h264_amf` / `h264_qsv` 等编码器的 FFmpeg）。
@@ -67,15 +79,16 @@ python -m venv .venv
 - **忠实 LN（长条）绘制**：缺失 `NoteImage#T` / `mania-noteT` 或全透明尾部贴图时不额外绘制多余 `LNHead`，按稳定相位平铺裁切 LN 主体并支持正/反落。
 - **原生 HUD 与结算页**：包含分数/准度精灵字、圆形进度饼图、连击弹跳、判定动画、垂直血条、Hit Error Bar 与完整 Ranking Screen。关闭所有插件后即输出纯净的 osu!stable 原生风格回放。
 
-### 2. 精确 `.osr` 解析与 ScoreV1 / ScoreV2 模拟
-- **直接二进制与 LZMA 解包**（`om_renderer/replay.py`）：按 osu! 规范逐帧累加 `time_delta`，在过滤开头 `(256, -500)` 引导/跳过哨兵帧**之前**正确累加其时间增量，彻底解决曲目开头含可跳过休息段回放的时间轴错位问题；对中段偶发负 `time_delta` 做单调非降发射钳位。
-- **ScoreV1 / ScoreV2 完整模拟**（`om_renderer/simulator.py`）：
-  - ScoreV2 下独立判定长条头与尾（`MAX / 300 / 200` 使用 `1.5x` 窗口，`100` 使用早 `-w_50` / 晚 `+1.5 * w_100` 不对称窗口，其余早断或过迟松手记为 `50` 并在 LN 尾部 `50` 时正确执行断连重置至 `1`）。
+### 2. 回放解析与 ScoreV1 / ScoreV2 模拟
+
+- ScoreV1 模拟奖励槽和长按连击。ScoreV2 分别判定长按头尾，按连击权重和准度曲线累计分数。
+- 模拟仍可能在密集长按、漏键、同轨连续音符和变速 Mod 下产生差异。精确复盘时请对照原始回放。信息卡会提示六类判定计数、最大连击或分数不一致的情况。
+- 可用 `python -m unittest discover -s tests` 运行单元测试，用 `python -m tests.check_clip` 验证 FFmpeg 切片。使用 `python tests/audit_scores.py .cache/实际索引文件名.json --limit 50 --mods V2 NM HRV2 DTV2` 只读对账，需提前扫描谱面库。
   - 通过时间索引二分结构实现 $O(\log N)$ 的任意时间戳状态、按键区间与判定分布查询。
 
 ### 3. 高速离线渲染与目录扫描
 - **原生内置插件直绘**：全部 7 个内置插件由 `BuiltinPluginsRenderer`（Pillow + OpenCV + 局部卡片/散点增量缓存）直接在帧缓冲合成，免去无头浏览器逐帧截图开销；仅在启用第三方外置 tosu 插件时启动精简版 `/compositor?only_external=1`。
-- **多线程流水线导出**：`NativeManiaRenderer` 采用定点 `uint16` 向量化混合与预缩放贴图缓存，`VideoExporter` 结合 `ThreadPoolExecutor` 多核并行生成帧并通过有界异步队列管道送入 FFmpeg（自动探测 NVIDIA NVENC / AMD AMF / Intel QSV 与 OpenCL）。
+- **多线程流水线导出**：`NativeManiaRenderer` 采用定点 `uint16` 向量化混合与预缩放贴图缓存，`VideoExporter` 结合 `ThreadPoolExecutor` 多核并行生成帧并通过有界异步队列管道送入 FFmpeg（自动探测 NVIDIA NVENC / AMD AMF / Intel QSV）。
 - **快速索引缓存**：`.osr` 仅解析头部元数据跳过 LZMA 解压，`osu!.db` 解析与多线程 `os.scandir` 结合增量时间戳/文件大小缓存。
 
 ### 4. Material Design 3 控制台与兼容 tosu 的插件体系
