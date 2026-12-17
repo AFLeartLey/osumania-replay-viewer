@@ -2,6 +2,7 @@
 
 import { api } from './api.js';
 import { applyMd3Theme } from './theme.js';
+import { createPlayer } from './player.js';
 import { PreviewController } from './preview.js';
 import { PluginsUI } from './plugins_ui.js';
 
@@ -73,7 +74,10 @@ const pluginsUI = new PluginsUI({
 // Render Lock & Progress Polling
 // ------------------------------------------------------------------
 
+const player = createPlayer(preview, fmtTime);
+
 function setRenderLocked(locked) {
+  if (locked) player.pause();
   isRendering = locked;
   document.body.classList.toggle('is-rendering', locked);
   document.querySelectorAll('.editable-input').forEach(el => {
@@ -228,6 +232,7 @@ function populateSkins(skins, selectedId) {
 
 function renderSessionInfo(session) {
   currentSession = session;
+  player.load(session);
   if (!session || !session.loaded) {
     $('bmTitle').textContent = '未选择谱面';
     $('bmMeta').textContent = '—';
@@ -474,6 +479,7 @@ function wireEvents() {
     btn.onclick = () => {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      player.activate(btn.dataset.tab === 'watch');
       btn.classList.add('active');
       $(`tab-${btn.dataset.tab}`).classList.add('active');
     };
@@ -500,24 +506,19 @@ function wireEvents() {
 
   $('previewScrubber').oninput = (e) => {
     const t = Number(e.target.value);
-    $('previewTimeLabel').textContent = fmtTime(t);
-    preview.scheduleRefresh(t, false);
+    player.seek(t);
   };
   $('btnJumpGameplay').onclick = () => {
     if (!currentSession?.loaded) return;
     const bm = currentSession.beatmap;
     const t = Math.round(bm.first_object_time + (bm.last_object_time - bm.first_object_time) * 0.42);
-    $('previewScrubber').value = t;
-    $('previewTimeLabel').textContent = fmtTime(t);
-    preview.scheduleRefresh(t, true);
+    player.seek(t);
   };
   $('btnJumpResults').onclick = () => {
     if (!currentSession?.loaded) return;
     const tl = currentSession.timeline;
     const t = Math.round(tl.gameplay_end_ms + 1200);
-    $('previewScrubber').value = Math.min(Number($('previewScrubber').max), t);
-    $('previewTimeLabel').textContent = fmtTime(Number($('previewScrubber').value));
-    preview.scheduleRefresh(Number($('previewScrubber').value), true);
+    player.seek(t);
   };
   $('toggleDragLayout').onchange = (e) => preview.setEditLayout(e.target.checked);
 

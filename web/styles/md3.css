@@ -300,8 +300,11 @@ html, body {
 }
 
 /* MD3 Navigation Tabs (Segmented / Pill tabs) */
+.watch-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:14px 0; }
+.watch-row select { width:auto; }
+.watch-row label { white-space:nowrap; display:flex; align-items:center; gap:6px; font-size:13px; }
 .tabs {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  display: grid; grid-template-columns: 1.4fr 1.4fr 1fr 1fr 1fr; gap: 6px;
   background: var(--md-surface-low);
   padding: 6px; border-radius: var(--radius-pill);
   border: 1px solid var(--md-outline-var);

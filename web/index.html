@@ -66,7 +66,7 @@
         </div>
 
         <div class="scrubber-bar">
-          <input type="range" id="previewScrubber" min="0" max="15000" value="5000" step="20" />
+          <input type="range" id="previewScrubber" min="0" max="15000" value="5000" step="1" />
           <span class="mono" id="previewTimeLabel" style="min-width:56px;text-align:right;">0:05.0</span>
         </div>
       </section>
@@ -110,8 +110,30 @@
         <button class="tab-btn active" data-tab="files">目录与回放</button>
         <button class="tab-btn" data-tab="visual">画面与音效</button>
         <button class="tab-btn" data-tab="plugins">插件</button>
+        <button class="tab-btn" data-tab="watch">查看</button>
         <button class="tab-btn" data-tab="export">导出</button>
       </nav>
+
+      <div id="tab-watch" class="tab-panel">
+        <section class="card">
+          <div class="card-header"><div class="card-title">回放查看</div><span class="mono" id="watchTime"></span></div>
+          <div class="watch-row">
+            <button class="btn btn-tonal" id="rewind">−5 秒</button>
+            <button class="btn btn-filled" id="play">播放</button>
+            <button class="btn btn-tonal" id="forward">+5 秒</button>
+            <button class="btn btn-outlined" id="stop">停止</button>
+          </div>
+          <div class="watch-row">
+            <label>播放速度 <select id="watchSpeed">
+              <option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option>
+              <option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+            </select></label>
+            <label>音乐 <input type="range" id="watchVolume" min="0" max="100" value="60"></label>
+          </div>
+          <p class="card-sub" id="watchStatus">请先在「目录与回放」中选择回放</p>
+          <div class="card-sub">空格播放或暂停 · ← → 前后跳转 5 秒 · 拖动画面下方的时间轴定位</div>
+        </section>
+      </div>
 
       <!-- TAB 1: osu! Directory & Replays -->
       <div id="tab-files" class="tab-panel active">

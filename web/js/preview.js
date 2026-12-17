@@ -242,16 +242,27 @@ export class PreviewController {
     }
   }
 
-  async refresh(timeMs = this.currentTimeMs) {
+  async refresh(timeMs = this.currentTimeMs, playing = false) {
+    const ticket = this.ticket = (this.ticket || 0) + 1;
     this.currentTimeMs = timeMs;
     try {
-      const bundle = await api.getPreviewState(timeMs);
+      const url = `/api/preview/frame?time_ms=${encodeURIComponent(timeMs)}&w=960&h=540`;
+      const [bundle, image] = await Promise.all([
+        this.frames.size ? api.getPreviewState(timeMs) : null,
+        fetch(url).then(r => {
+          if (!r.ok) throw new Error('Frame unavailable');
+          return r.blob();
+        })
+      ]);
+      if (ticket !== this.ticket) return;
       this.lastBundle = bundle;
       this.emptyEl.style.display = 'none';
       this.imgEl.style.display = 'block';
-      this.imgEl.src = `/api/preview/frame?time_ms=${encodeURIComponent(timeMs)}&w=960&h=540&_t=${Date.now()}`;
-      this._pushBundleToIframes(bundle);
+      if (this.frameUrl) URL.revokeObjectURL(this.frameUrl);
+      this.imgEl.src = this.frameUrl = URL.createObjectURL(image);
+      if (bundle) this._pushBundleToIframes(bundle);
     } catch (e) {
+      if (ticket !== this.ticket || playing) return;
       this.emptyEl.style.display = 'flex';
       this.imgEl.style.display = 'none';
     }

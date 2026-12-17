@@ -553,6 +553,15 @@ def create_app(port: int = 24050) -> Flask:
             return send_file(state.beatmap.background_path)
         return ("No background", 404)
 
+    @app.route("/api/preview/music")
+    def preview_music():
+        bm = state.beatmap
+        path = bm.audio_path if bm else None
+        if (not path or not path.resolve().is_relative_to(bm.folder.resolve())
+                or path.suffix.lower() not in {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".opus", ".aac"}):
+            return "", 404
+        return send_file(path, conditional=True, max_age=0)
+
     @app.route("/api/preview/frame")
     def api_preview_frame():
         time_ms = float(request.args.get("time_ms", cfg.get("preview_time_ms", 5000)))
