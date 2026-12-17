@@ -24,7 +24,7 @@ from .osu_dir import OsuDirectoryIndex
 from .plugin_manager import PluginManager
 from .replay import ReplayData, parse_replay
 from .sample_generator import create_demo_workspace
-from .simulator import SimulationResult, simulate_replay
+from .simulator import SimulationResult, recorded_combo_score, simulate_replay
 from .skin import Skin
 from .tosu_protocol import (
     build_gosumemory_payload,
@@ -270,6 +270,7 @@ class AppState:
                 "simulated_score": self.sim.final_score,
                 "combo_segments": self.sim.combo_segments,
                 "combo_score": self.sim.combo_score,
+                "recorded_combo_score": recorded_combo_score(self.sim),
                 "combo_score_max": self.sim.combo_score_max,
                 "counts_match": self.sim.final_counts == self.replay.to_summary()["hits"],
                 "combo_match": self.sim.final_max_combo == self.replay.max_combo,

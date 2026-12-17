@@ -97,7 +97,9 @@ def compute_hit_windows(od: float, mods: int) -> HitWindows:
     elif is_hr:
         scale /= 1.4
     base = [perfect] + [v - 3 * od for v in (64, 97, 127, 151, 188)]
-    return HitWindows(*(math.floor(v * scale) for v in base))
+    # Stable leaves the earliest V2 press boundary in unscaled map time.
+    return HitWindows(*(math.floor(v * scale) for v in base[:-1]),
+                      math.floor(base[-1] if is_v2 else base[-1] * scale))
 
 
 # https://osu.ppy.sh/community/forums/topics/466617
@@ -109,6 +111,25 @@ _COMBO_WEIGHTS = (0.0,) + tuple(math.log(max(2, i)) for i in range(1, 401))
 
 def _combo_weight(combo: int) -> float:
     return _COMBO_WEIGHTS[min(combo, 400)]
+
+
+def _accuracy_points(accuracy: float) -> float:
+    # Stable stores the accuracy fraction and exponent in Single before Math.Pow.
+    fraction = float(np.float32(accuracy / 100))
+    return 800_000 * fraction ** float(np.float32(2 + 2 * fraction))
+
+
+def recorded_combo_score(sim: "SimulationResult") -> Optional[int]:
+    """Recover the component from a complete ScoreV2 record, up to score rounding."""
+    replay = sim.replay
+    maximum = sim.combo_score_max
+    if not maximum or not replay.score or replay.beatmap_hash != sim.beatmap.md5:
+        return None
+    if sum(replay.to_summary()["hits"].values()) != len(sim.hit_events):
+        return None
+    accuracy_points = _accuracy_points(replay.accuracy) * maximum / 200_000
+    points = round(replay.score - accuracy_points)
+    return points if 0 <= points <= maximum else None
 
 
 def _maximum_weight(count: int) -> float:
@@ -126,9 +147,9 @@ def _combine_ln_judgement(head_err: float, tail_err: float, windows: HitWindows)
         return JUDGEMENT_MAX
     if a_head <= windows.w_300 * 1.1 and comb <= windows.w_300 * 2.2:
         return JUDGEMENT_300
-    if comb <= windows.w_200 * 2.2:
+    if a_head <= windows.w_200 and comb <= windows.w_200 * 2:
         return JUDGEMENT_200
-    if comb <= windows.w_100 * 2.2:
+    if a_head <= windows.w_100 and comb <= windows.w_100 * 2:
         return JUDGEMENT_100
     return JUDGEMENT_50
 
@@ -517,7 +538,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
         edge_idx = 0
         n_edges = len(col_edges)
 
-        for obj in col_objs:
+        for position, obj in enumerate(col_objs):
             st = ObjectRuntimeState(object_index=obj.index)
             obj_states[obj.index] = st
 
@@ -525,10 +546,14 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             while edge_idx < n_edges and col_edges[edge_idx][0] < obj.time - windows.w_miss:
                 edge_idx += 1
 
-            # Find first key-down within [obj.time - w_miss, obj.time + late_limit]
+            # Expire before processing the boundary frame. A V2 press at the
+            # next same-column note already belongs to that note.
             hit_press_time: Optional[float] = None
             scan = edge_idx
-            while scan < n_edges and col_edges[scan][0] <= obj.time + late_limit:
+            deadline = obj.time + late_limit
+            if is_v2 and position + 1 < len(col_objs):
+                deadline = min(deadline, col_objs[position + 1].time)
+            while scan < n_edges and col_edges[scan][0] < deadline:
                 t_ev, is_down = col_edges[scan]
                 if is_down:
                     hit_press_time = t_ev
@@ -603,7 +628,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     # Held forever past end
                     rel_time = obj.end_time + windows.w_50 * 1.5
 
-                release_limit = windows.w_50 * 1.5
+                release_limit = windows.w_100 * 1.5 if is_v2 else windows.w_50 * 1.5
 
                 if is_v2:
                     effective_rel = min(rel_time, obj.end_time + release_limit)
@@ -789,8 +814,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             weighted_hits += min(300, SCOREV1_HIT_VALUE[j]) * _combo_weight(combo)
             ratio = weighted_hits / (300 * max_weight)
             combo_points = 200_000 * mod_mult * ratio
-            fraction = acc / 100
-            accuracy_points = 800_000 * fraction ** (2 + 2 * fraction) * total_so_far / total_judgements
+            accuracy_points = _accuracy_points(acc) * total_so_far / total_judgements
             score_acc = combo_points + mod_mult * accuracy_points
         else:
             # osu!mania ScoreV1 formula

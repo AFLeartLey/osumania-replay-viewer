@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from om_renderer.beatmap import Beatmap, HitObject
 from om_renderer.replay import ReplayData, ReplayFrame
-from om_renderer.simulator import compute_hit_windows, simulate_replay
+from om_renderer.simulator import compute_hit_windows, recorded_combo_score, simulate_replay
 
 V2 = 1 << 29
 
@@ -28,6 +28,22 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(compute_hit_windows(0, V2).w_max, 22)
         self.assertEqual(compute_hit_windows(6, 0).w_max, 16)
         self.assertEqual(compute_hit_windows(6, V2 | 64).w_max, 27)
+
+    def test_scaled_windows_and_same_column_expiry(self):
+        windows = compute_hit_windows(6, V2 | 64)
+        self.assertEqual(windows.w_miss, 170)
+        self.assertEqual(windows.w_100, 163)
+        chart = [HitObject(i, 0, t, t, False) for i, t in enumerate([100, 190])]
+        result = simulate(V2, chart, [(190, 1), (215, 0)])
+        self.assertEqual(result.final_counts["geki"], 1)
+        self.assertEqual(result.final_counts["miss"], 1)
+
+    def test_recorded_component_requires_a_complete_play(self):
+        result = simulate(V2, [HitObject(0, 0, 100, 100, False)], [(100, 1)])
+        result.replay.score = 1_000_000
+        self.assertIsNone(recorded_combo_score(result))
+        result.replay.count_geki = 1
+        self.assertEqual(recorded_combo_score(result), 200_000)
 
     def test_hold(self):
         chart = [HitObject(0, 0, 100, 450, True)]

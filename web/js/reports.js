@@ -58,7 +58,8 @@ export function displayReports(session) {
 
   const chips = $('repChips').children;
   const max = rep.combo_score_max;
-  const value = rep.combo_score;
+  const value = rep.recorded_combo_score ?? rep.combo_score;
+  const source = rep.recorded_combo_score != null ? '回放反推' : '模拟';
   const mismatch = !rep.counts_match || !rep.combo_match || rep.score !== rep.simulated_score;
   const summary = line('comboReport','连击段 · ' + (rep.combo_segments.map(n => n + 'x').join(', ') || '—'));
   summary.className = 'combo-segments';
@@ -66,8 +67,8 @@ export function displayReports(session) {
     ['玩家',$('repPlayer')], ['Mod / 分数 / 准度',$('repSub')], ['评级',$('repGrade')],
     ['最大连击',chips[0]], ['PP',chips[1]], ['UR',chips[2]], ['判定',$('repJudgements')],
     ['连击段',summary],
-    ['连击分',line('comboReport','连击分 ' + (max ? value + ' / ' + max : '--'))],
+    ['连击分',line('comboReport','连击分 ' + (max ? value + ' / ' + max + '（' + source + '）' : '--'))],
     ['获取率',line('comboReport','获取率 ' + (max ? (100 * value / max).toFixed(2) : '--') + '%')],
-    ['对账',line('comboReport', mismatch ? '模拟与回放记录有差异，连击数据为模拟值。' : '判定、最大连击和分数与回放一致。'),mismatch]
+    ['对账',line('comboReport', mismatch ? '模拟与回放记录有差异，连击段为模拟值。' : '判定、最大连击和分数与回放一致。'),mismatch]
   ]);
 }
