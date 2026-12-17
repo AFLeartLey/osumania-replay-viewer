@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import bisect
 import math
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
@@ -23,6 +24,16 @@ from .config import find_fonts
 from .replay import ReplayData, decode_mods
 from .simulator import SimulationResult
 from .skin import Skin
+
+
+def _sprite_channels(src: np.ndarray, opacity: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Expand alpha for SIMD multiplication. Preserve the original 8-bit floor."""
+    alpha = cv2.extractChannel(src, 3)
+    if opacity < 0.996:
+        # Shifting by 8 floors the product. Move cvRound's threshold from
+        # 0.5 to 255.5/256, avoiding ties even for integer multiples of 256.
+        alpha = cv2.convertScaleAbs(alpha, alpha=round(opacity * 256) / 256, beta=-127.5 / 256)
+    return cv2.cvtColor(src, cv2.COLOR_BGRA2BGR), cv2.cvtColor(alpha, cv2.COLOR_GRAY2BGR)
 
 
 def _alpha_blit(dst_bgr: np.ndarray, src_bgra: np.ndarray, x: int, y: int, opacity: float = 1.0) -> None:
@@ -47,15 +58,11 @@ def _alpha_blit(dst_bgr: np.ndarray, src_bgra: np.ndarray, x: int, y: int, opaci
     roi_src = src_bgra[sy1:sy2, sx1:sx2]
     roi_dst = dst_bgr[y1:y2, x1:x2]
 
-    if opacity >= 0.996:
-        a = roi_src[:, :, 3:4].astype(np.uint16)
-    else:
-        op256 = int(round(opacity * 256.0))
-        a = (roi_src[:, :, 3:4].astype(np.uint16) * op256) >> 8
-
-    inv_a = 255 - a
-    out = (roi_src[:, :, :3].astype(np.uint16) * a + roi_dst.astype(np.uint16) * inv_a + 127) >> 8
-    dst_bgr[y1:y2, x1:x2] = out.astype(np.uint8)
+    color, alpha = _sprite_channels(roi_src, opacity)
+    fg = cv2.multiply(color, alpha, dtype=cv2.CV_16U)
+    bg = cv2.multiply(roi_dst, cv2.bitwise_not(alpha), dtype=cv2.CV_16U)
+    # Exact equivalent of (fg + bg + 127) >> 8, with no half-way ties.
+    cv2.addWeighted(fg, 1 / 256, bg, 1 / 256, -0.5 / 256, dst=roi_dst, dtype=cv2.CV_8U)
 
 
 def _alpha_blit_additive(dst_bgr: np.ndarray, src_bgra: np.ndarray, x: int, y: int, opacity: float = 1.0) -> None:
@@ -72,16 +79,18 @@ def _alpha_blit_additive(dst_bgr: np.ndarray, src_bgra: np.ndarray, x: int, y: i
     roi_src = src_bgra[sy1 : sy1 + (y2 - y1), sx1 : sx1 + (x2 - x1)]
     roi_dst = dst_bgr[y1:y2, x1:x2]
 
-    if opacity >= 0.996:
-        a = roi_src[:, :, 3:4].astype(np.uint16)
-    else:
-        op256 = int(round(opacity * 256.0))
-        a = (roi_src[:, :, 3:4].astype(np.uint16) * op256) >> 8
+    color, alpha = _sprite_channels(roi_src, opacity)
+    product = cv2.multiply(color, alpha, dtype=cv2.CV_16U)
+    add = cv2.convertScaleAbs(product, alpha=1 / 256, beta=-127.5 / 256)
+    cv2.add(roi_dst, add, dst=roi_dst)
 
-    add = (roi_src[:, :, :3].astype(np.uint16) * a) >> 8
-    summed = roi_dst.astype(np.uint16) + add
-    np.minimum(summed, 255, out=summed)
-    dst_bgr[y1:y2, x1:x2] = summed.astype(np.uint8)
+
+@lru_cache(maxsize=2048)
+def _rect_lut(bgr: Tuple[int, int, int], a256: int) -> np.ndarray:
+    # Hit-error ticks reuse a small palette with quantised opacity.
+    values = np.arange(256, dtype=np.uint16)[:, None, None]
+    color = np.asarray(bgr, dtype=np.uint16)
+    return ((values * (256 - a256) + color * a256 + 128) >> 8).astype(np.uint8)
 
 
 def _fill_rect_alpha(dst_bgr: np.ndarray, x1: int, y1: int, x2: int, y2: int, bgr: Tuple[int, int, int], alpha: float) -> None:
@@ -96,10 +105,8 @@ def _fill_rect_alpha(dst_bgr: np.ndarray, x1: int, y1: int, x2: int, y2: int, bg
         dst_bgr[ry1:ry2, rx1:rx2] = bgr
         return
     a256 = int(round(alpha * 256.0))
-    inv_a = 256 - a256
-    roi = dst_bgr[ry1:ry2, rx1:rx2].astype(np.uint16)
-    c = np.array(bgr, dtype=np.uint16) * a256
-    dst_bgr[ry1:ry2, rx1:rx2] = ((roi * inv_a + c + 128) >> 8).astype(np.uint8)
+    roi = dst_bgr[ry1:ry2, rx1:rx2]
+    cv2.LUT(roi, _rect_lut(bgr, a256), dst=roi)
 
 
 def _tint_bgra(img: np.ndarray, rgba: Tuple[int, int, int, int]) -> np.ndarray:
