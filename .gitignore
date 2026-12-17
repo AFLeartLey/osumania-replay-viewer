@@ -31,3 +31,9 @@ Thumbs.db
 desktop.ini
 *.log
 *.tmp
+progress.md
+dist/
+build/
+*.spec
+logs/
+ffmpeg.exe
