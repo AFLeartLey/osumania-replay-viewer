@@ -6,14 +6,19 @@ import copy
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-CONFIG_FILE = BASE_DIR / "config.json"
-DEFAULT_OUTPUT_DIR = BASE_DIR / "outputs"
-PLUGINS_DIR = BASE_DIR / "plugins"
-CACHE_DIR = BASE_DIR / ".cache"
+# A single-file build unpacks resources into a different temporary path each run.
+FROZEN = getattr(sys, "frozen", False)
+DATA_DIR = (Path(os.environ.get("LOCALAPPDATA", Path.home())) / "OMReplayRenderer"
+            if FROZEN else BASE_DIR)
+CONFIG_FILE = DATA_DIR / "config.json"
+DEFAULT_OUTPUT_DIR = DATA_DIR / "outputs"
+PLUGINS_DIR = DATA_DIR / "plugins"
+CACHE_DIR = DATA_DIR / ".cache"
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "osu_dir": "",
@@ -69,6 +74,8 @@ def find_ffmpeg(configured: str = "") -> Optional[str]:
     candidates: List[str] = []
     if configured:
         candidates.append(configured)
+    if FROZEN:
+        candidates.append(str(BASE_DIR / "ffmpeg.exe"))
     which = shutil.which("ffmpeg")
     if which:
         candidates.append(which)
@@ -182,7 +189,7 @@ class ConfigManager:
                     self.data = _deep_merge(DEFAULT_CONFIG, raw)
             except Exception:
                 self.data = copy.deepcopy(DEFAULT_CONFIG)
-        if not self.data.get("ffmpeg_path"):
+        if not FROZEN and not self.data.get("ffmpeg_path"):
             found = find_ffmpeg()
             if found:
                 self.data["ffmpeg_path"] = found

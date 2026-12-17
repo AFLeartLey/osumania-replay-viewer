@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -26,7 +27,8 @@ def _probe_encoder(ffmpeg_path: str, encoder: str, pix_fmt: str = "nv12") -> boo
         "-",
     ]
     try:
-        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6.0)
+        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=6.0)
         return r.returncode == 0
     except Exception:
         return False
@@ -35,7 +37,9 @@ def _probe_encoder(ffmpeg_path: str, encoder: str, pix_fmt: str = "nv12") -> boo
 def _detect_gpu_name() -> str:
     """Detect primary GPU adapter name via OpenCL or Windows CIM."""
     try:
-        if cv2.ocl.haveOpenCL():
+        # Creating a default OpenCL device solely for its name can crash
+        # clReleaseDevice at WebView2 shutdown on Intel drivers.
+        if sys.platform != "win32" and cv2.ocl.haveOpenCL():
             dev = cv2.ocl.Device.getDefault()
             name = (dev.name() or "").strip()
             if name:
@@ -51,6 +55,7 @@ def _detect_gpu_name() -> str:
                 "(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Virtual|Basic' } | Select-Object -First 1 -ExpandProperty Name)",
             ],
             capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             text=True,
             timeout=3.0,
         )

@@ -26,7 +26,7 @@ def _decode_audio_to_float32(ffmpeg_path: str, audio_path: Path, extra_af: Optio
         cmd.extend(["-af", extra_af])
     cmd.extend(["-f", "f32le", "-acodec", "pcm_f32le", "-ac", "2", "-ar", str(SAMPLE_RATE), "pipe:1"])
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        proc = subprocess.run(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
         if proc.returncode != 0 or not proc.stdout:
             return None
         arr = np.frombuffer(proc.stdout, dtype=np.float32)

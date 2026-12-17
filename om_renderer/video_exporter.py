@@ -313,7 +313,7 @@ class VideoExporter:
                     cmd.extend(["-movflags", "+faststart"])
                 cmd.append(str(out_path))
 
-                ffmpeg_proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+                ffmpeg_proc = subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.PIPE, stderr=subprocess.PIPE)
                 assert ffmpeg_proc.stdin is not None
 
                 # Dedicated async FFmpeg pipe writer thread so encoding overlaps frame generation!

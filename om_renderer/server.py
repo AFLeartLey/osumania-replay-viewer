@@ -17,7 +17,7 @@ from flask_sock import Sock
 
 from .analyser import analyse_beatmap
 from .beatmap import Beatmap, parse_beatmap
-from .config import BASE_DIR, ConfigManager, PLUGINS_DIR, find_ffmpeg, find_fonts
+from .config import BASE_DIR, DATA_DIR, ConfigManager, PLUGINS_DIR, find_ffmpeg, find_fonts
 from .gpu import detect_render_devices
 from .native_renderer import NativeManiaRenderer
 from .osu_dir import OsuDirectoryIndex
@@ -509,7 +509,7 @@ def create_app(port: int = 24050) -> Flask:
         if locked:
             return locked
         scan_manager.bump_generation(mark_idle=True)
-        demo_dir = BASE_DIR / "demo_osu"
+        demo_dir = DATA_DIR / "demo_osu"
         info = create_demo_workspace(demo_dir)
         cfg.update({"osu_dir": info["osu_dir"], "selected_skin": info["skin_id"]})
         summary = osu_index.scan(info["osu_dir"])
