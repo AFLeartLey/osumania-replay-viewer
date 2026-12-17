@@ -394,11 +394,11 @@ class ScanManager:
         return self.get_status()
 
 
-def create_app(port: int = 24050) -> Flask:
+def create_app(port: int = 24050, config: Optional[ConfigManager] = None) -> Flask:
     app = Flask(__name__, static_folder=None)
     sock = Sock(app)
 
-    cfg = ConfigManager()
+    cfg = config or ConfigManager()
     osu_index = OsuDirectoryIndex()
     scan_manager = ScanManager(osu_index)
     plugin_manager = PluginManager(cfg)

@@ -12,7 +12,7 @@
 .\build.ps1 -Python C:\Python314\python.exe -FFmpeg D:\tools\ffmpeg.exe
 ```
 
-脚本创建独立环境 `build/packenv`，在 `dist` 下生成单个无控制台 EXE。依赖无变化时可用 `.\build.ps1 -SkipInstall` 复用环境。构建会自动运行一次隐藏窗口自检，确认内置 FFmpeg 可执行、首页可访问、WebView2 能加载渲染按钮。自检的数据和日志写入 `build/smoke/OMReplayRenderer`。构建时请先关闭正在运行的旧版 EXE。
+脚本创建独立环境 `build/packenv`，在 `dist` 下生成单个无控制台 EXE。依赖无变化时可用 `.\build.ps1 -SkipInstall` 复用环境。构建会自动运行一次隐藏窗口自检，确认内置 FFmpeg 可执行、示范回放可预览并导出半秒切片、WebView2 能加载渲染按钮。自检的数据和日志写入 `build/smoke/OMReplayRenderer`。构建时请先关闭正在运行的旧版 EXE。
 
 构建脚本只打包列出的内置插件，避免携带个人导入的插件。发布前请保留所用 FFmpeg 版本的构建信息、许可证和对应源码获取方式，并核对第三方组件的分发要求。
 

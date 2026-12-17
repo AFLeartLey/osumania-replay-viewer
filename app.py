@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -95,6 +96,30 @@ def _desktop(app, host: str, port: int, url: str, smoke_test: bool) -> None:
         server.server_close()
 
 
+def _check_export(client, root: Path) -> None:
+    """Exercise the frozen parser, preview, bundled native libraries and FFmpeg."""
+    from om_renderer.sample_generator import create_demo_workspace
+
+    demo = create_demo_workspace(root / "demo")
+    loaded = client.post("/api/session/load", json=demo)
+    if not loaded.is_json or not loaded.json.get("ok"):
+        raise RuntimeError(f"Demo load failed: {loaded.get_data(as_text=True)}")
+    if client.get("/api/preview/frame?time_ms=5000").mimetype != "image/jpeg":
+        raise RuntimeError("Preview failed")
+    job = client.post("/api/render/start", json={"output_filename": "check", "clip": [5000, 5500]})
+    if job.status_code != 200:
+        raise RuntimeError(job.get_data(as_text=True))
+    for _ in range(600):
+        status = client.get("/api/render/status").json
+        if not status["rendering"]:
+            if status["phase"] == "done" and (root / "check.mp4").stat().st_size > 0:
+                logging.info("Bundled preview and video export passed")
+                return
+            raise RuntimeError(f"Video export failed: {status}")
+        time.sleep(.1)
+    raise TimeoutError("Test export timed out")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="osu!mania Replay Video Renderer")
     parser.add_argument("--host", default="127.0.0.1")
@@ -111,7 +136,6 @@ def main() -> None:
     from om_renderer.server import create_app
 
     port = _pick_port(args.port)
-    app = create_app(port=port)
     url = f"http://{args.host}:{port}"
     print(f"osu!mania Replay Video Renderer {url}")
     if args.smoke_test:
@@ -120,12 +144,21 @@ def main() -> None:
             raise RuntimeError("Missing bundled FFmpeg")
         subprocess.run([ffmpeg, "-version"], check=True, timeout=10,
                        stdout=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if app.test_client().get("/").status_code != 200:
-            raise RuntimeError("Missing web resources")
 
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = ConfigManager(root / "config.json")
+            cfg.update({"output_dir": tmp, "video": {"render_device": "cpu", "width": 640,
+                        "height": 360, "fps": 30, "codec": "libx264"}})
+            app = create_app(port=port, config=cfg)
+            _check_export(app.test_client(), root)
+            _desktop(app, args.host, port, url, True)
+        return
+
+    app = create_app(port=port)
     if not args.no_browser:
-        if FROZEN or args.smoke_test:
-            _desktop(app, args.host, port, url, args.smoke_test)
+        if FROZEN:
+            _desktop(app, args.host, port, url, False)
             return
         browser = find_browser(ConfigManager().get("browser_path", ""))
         threading.Timer(0.9, _open_browser, args=(url, browser)).start()
