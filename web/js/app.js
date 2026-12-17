@@ -232,6 +232,23 @@ function populateSkins(skins, selectedId) {
   }
 }
 
+function updateClip() {
+  const tl = currentSession?.timeline;
+  if (!tl) return null;
+  const a = $('clipStart').valueAsNumber, b = $('clipEnd').valueAsNumber;
+  const valid = Number.isInteger(a) && Number.isInteger(b) && a >= Math.round(tl.start_ms)
+    && b <= Math.round(tl.total_end_ms) && a < b;
+  const enabled = $('useClip').checked;
+  $('clipSummary').textContent = !enabled ? '整曲导出 · 拖动时间轴后可取当前时间作为起点或终点' :
+    valid ? fmtTime(a) + ' – ' + fmtTime(b) + ' · 输出 ' + ((b-a)/tl.clock_rate/1000).toFixed(3) + ' 秒' :
+    '请输入时间轴内的整数毫秒，终点须晚于起点';
+  const track = $('marks');
+  const pos = t => 100 * (t - tl.start_ms) / (tl.total_end_ms - tl.start_ms);
+  track.style.background = enabled && valid ?
+    `linear-gradient(to right,transparent ${pos(a)}%,var(--md-secondary-container) ${pos(a)}% ${pos(b)}%,transparent ${pos(b)}%)` : '';
+  return enabled && valid ? [a,b] : null;
+}
+
 function renderSessionInfo(session) {
   currentSession = session;
   player.load(session);
@@ -298,6 +315,10 @@ function renderSessionInfo(session) {
   const scrub = $('previewScrubber');
   scrub.min = Math.round(tl.start_ms);
   scrub.max = Math.round(tl.total_end_ms);
+  $('useClip').checked = false;
+  $('clipStart').value = scrub.min;
+  $('clipEnd').value = scrub.max;
+  updateClip();
   const defaultT = Math.round(bm.first_object_time + (bm.last_object_time - bm.first_object_time) * 0.38);
   const clamped = Math.max(Number(scrub.min), Math.min(Number(scrub.max), defaultT));
   scrub.value = clamped;
@@ -467,7 +488,15 @@ async function savePatch(patch, refreshPreview = false) {
     const res = await api.updateConfig(patch);
     appConfig = res.config;
     if (res.session && res.session.loaded) {
+      if (res.session.timeline.total_end_ms !== currentSession?.timeline?.total_end_ms) {
+        const bar = $('previewScrubber');
+        const followEnd = $('clipEnd').value === bar.max;
+        bar.max = Math.round(res.session.timeline.total_end_ms);
+        if (followEnd) $('clipEnd').value = bar.max;
+        markers.load(res.session);
+      }
       currentSession = res.session;
+      updateClip();
     }
     if (refreshPreview && currentSession?.loaded) {
       preview.scheduleRefresh(Number($('previewScrubber').value));
@@ -707,10 +736,18 @@ function wireEvents() {
   };
   $('browserPathInput').onchange = (e) => savePatch({ browser_path: e.target.value });
 
+  $('useClip').onchange = updateClip;
+  for (const side of ['Start','End']) {
+    const field = $('clip' + side);
+    field.oninput = () => { $('useClip').checked = true; updateClip(); };
+    $('set' + side).onclick = () => { field.value = $('previewScrubber').value; field.oninput(); };
+  }
   $('btnStartRender').onclick = async () => {
     try {
       const outName = $('outputFilenameInput').value.trim();
-      const res = await api.startRender(outName);
+      const clip = updateClip();
+      if ($('useClip').checked && !clip) throw new Error($('clipSummary').textContent);
+      const res = await api.startRender(outName, clip);
       setRenderLocked(true);
       updateRenderBanner(res.status);
       startRenderPolling();

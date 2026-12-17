@@ -136,8 +136,7 @@ class BrowserPluginCompositor:
                     raise RuntimeError(f"CDP error in {method}: {msg['error']}")
                 return msg.get("result", {})
 
-    def render_overlay(self, v2_payload: Dict[str, Any], precise_payload: Dict[str, Any], gosu_payload: Dict[str, Any]) -> Tuple[np.ndarray, int, int]:
-        """Push deterministic frame payloads to plugin iframes and capture clipped BGRA overlay."""
+    def push_frame(self, v2_payload: Dict[str, Any], precise_payload: Dict[str, Any], gosu_payload: Dict[str, Any]) -> None:
         bundle = json.dumps({
             "v2": v2_payload,
             "precise": precise_payload,
@@ -146,6 +145,8 @@ class BrowserPluginCompositor:
         expr = f"window.__OM_PUSH_FRAME__({bundle})"
         self._cdp("Runtime.evaluate", {"expression": expr, "awaitPromise": True})
 
+    def render_overlay(self, v2_payload: Dict[str, Any], precise_payload: Dict[str, Any], gosu_payload: Dict[str, Any]) -> Tuple[np.ndarray, int, int]:
+        self.push_frame(v2_payload, precise_payload, gosu_payload)
         shot_params: Dict[str, Any] = {
             "format": "png",
             "fromSurface": True,

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import datetime
+import math
 import os
 import queue
 import re
@@ -95,6 +96,7 @@ class VideoExporter:
         skin_id: str,
         server_base_url: str,
         output_filename: Optional[str] = None,
+        clip: Optional[Tuple[int, int]] = None,
     ) -> Dict[str, Any]:
         with self._lock:
             if self.status["rendering"]:
@@ -116,7 +118,7 @@ class VideoExporter:
 
         self._thread = threading.Thread(
             target=self._run_job,
-            args=(beatmap, replay, sim, analysis, skin, skin_id, server_base_url, output_filename),
+            args=(beatmap, replay, sim, analysis, skin, skin_id, server_base_url, output_filename, clip),
             daemon=True,
         )
         self._thread.start()
@@ -132,6 +134,7 @@ class VideoExporter:
         skin_id: str,
         server_base_url: str,
         output_filename: Optional[str],
+        clip: Optional[Tuple[int, int]],
     ) -> None:
         t0_job = time.time()
         ffmpeg_proc: Optional[subprocess.Popen] = None
@@ -200,6 +203,18 @@ class VideoExporter:
             total_map_end_ms = gameplay_end_map_ms + result_dur_sec * 1000.0 * clock_rate
             total_real_sec = max(1.0, (total_map_end_ms - start_map_ms) / (1000.0 * clock_rate))
             total_frames = max(1, int(round(total_real_sec * fps)))
+            # Keep the full simulation, mix and fade boundaries. Trim the normalized
+            # WAV at sample precision, including hitsounds that cross the cut.
+            first_ms = start_map_ms
+            audio_seek = []
+            trim = []
+            if clip:
+                first_ms, end_ms = clip
+                duration = (end_ms - first_ms) / (1000 * clock_rate)
+                total_frames = max(1, math.ceil(duration * fps - 1e-9))
+                offset = max(0, (first_ms - start_map_ms) / (1000 * clock_rate))
+                audio_seek = ["-ss", f"{offset:.9f}"]
+                trim = ["-t", f"{duration:.9f}"]
 
             self._set_status(
                 phase="audio",
@@ -293,6 +308,20 @@ class VideoExporter:
                         clip_rect=clip_rect,
                     )
                     compositor.start()
+                    # Stateful third-party overlays need the same preceding updates.
+                    if clip:
+                        for index in range(math.ceil((first_ms - start_map_ms) * fps / (1000 * clock_rate))):
+                            if self._cancel_event.is_set():
+                                raise InterruptedError("用户取消了渲染。")
+                            t = start_map_ms + index * 1000 * clock_rate / fps
+                            v2 = build_tosu_v2_payload(
+                                beatmap, replay, sim, analysis, t,
+                                is_results=show_result_screen and t >= gameplay_end_map_ms,
+                                skin_name=skin.name, skin_id=skin_id, theme=theme,
+                                scroll_speed=scroll_speed, include_static_analysis=False,
+                            )
+                            compositor.push_frame(v2, build_tosu_precise_payload(beatmap, sim, t),
+                                                  build_gosumemory_payload(v2))
 
                 # Launch FFmpeg encoder process
                 cmd = [
@@ -305,7 +334,7 @@ class VideoExporter:
                     "-s", f"{width}x{height}",
                     "-r", str(fps),
                     "-i", "pipe:0",
-                    "-i", str(wav_path),
+                    *audio_seek, "-i", str(wav_path), *trim,
                     *video_args,
                     "-c:a", audio_codec, "-b:a", "192k", "-shortest",
                 ]
@@ -338,7 +367,7 @@ class VideoExporter:
 
                 def _render_native_one(f_idx: int) -> Tuple[float, np.ndarray, bool]:
                     real_sec = f_idx / float(fps)
-                    map_ms = start_map_ms + real_sec * 1000.0 * clock_rate
+                    map_ms = first_ms + real_sec * 1000.0 * clock_rate
                     frame, is_res = renderer.render_frame_at(
                         timeline_ms=map_ms,
                         gameplay_end_ms=gameplay_end_map_ms,

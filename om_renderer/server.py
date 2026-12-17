@@ -684,7 +684,15 @@ def create_app(port: int = 24050) -> Flask:
         out_name = body.get("output_filename")
         base_url = f"http://127.0.0.1:{port}"
         try:
+            clip = body.get("clip")
+            if clip is not None:
+                bounds = state.timeline_bounds()
+                if (not isinstance(clip, list) or len(clip) != 2
+                        or not all(type(t) is int for t in clip)
+                        or not round(bounds["start_ms"]) <= clip[0] < clip[1] <= round(bounds["total_end_ms"])):
+                    raise ValueError("切片时间无效，请在当前时间轴范围内选择起止点。")
             st = exporter.start(
+                clip=tuple(clip) if clip else None,
                 beatmap=state.beatmap,
                 replay=state.replay,
                 sim=state.sim,

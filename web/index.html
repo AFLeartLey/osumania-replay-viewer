@@ -301,6 +301,18 @@
       <!-- TAB 4: Video Export -->
       <div id="tab-export" class="tab-panel">
         <section class="card">
+          <label><input type="checkbox" id="useClip"> 仅导出选中片段</label>
+          <div class="watch-row">
+            <label>起点 ms <input type="number" id="clipStart" step="1"></label>
+            <button class="btn btn-tonal btn-sm" id="setStart">用当前时间</button>
+          </div>
+          <div class="watch-row">
+            <label>终点 ms <input type="number" id="clipEnd" step="1"></label>
+            <button class="btn btn-tonal btn-sm" id="setEnd">用当前时间</button>
+          </div>
+          <div class="card-sub" id="clipSummary"></div>
+        </section>
+        <section class="card">
           <div class="card-header">
             <div class="card-title">渲染设备</div>
             <span class="badge mono" id="gpuNameBadge">检测中</span>

@@ -49,10 +49,10 @@ export const api = {
     body: JSON.stringify({ folder_path: folderPath }),
   }),
   deletePlugin: (pid) => request(`/api/plugins/${encodeURIComponent(pid)}`, { method: 'DELETE' }),
-  startRender: (outputFilename = '') => request('/api/render/start', {
+  startRender: (outputFilename = '', clip = null) => request('/api/render/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ output_filename: outputFilename }),
+    body: JSON.stringify({ output_filename: outputFilename, clip }),
   }),
   getRenderStatus: () => request('/api/render/status'),
   cancelRender: () => request('/api/render/cancel', { method: 'POST' }),
