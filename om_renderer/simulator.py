@@ -191,6 +191,7 @@ class KeyPressInterval:
 class ObjectRuntimeState:
     object_index: int
     head_hit_time: Optional[float] = None
+    held_until: Optional[float] = None
     tail_end_time: Optional[float] = None
     head_missed: bool = False
     dropped_early: bool = False
@@ -648,6 +649,10 @@ def _v2_tail(
                 if opening <= obj.time + windows.w_50 + 1 and opening < regrab:
                     when = opening
                     break
+    if held:
+        state.held_until = timeout
+    elif released is not None:
+        state.held_until = released
     if released is None or held:
         grade = JUDGEMENT_MISS
     else:
@@ -767,15 +772,21 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                 scan += 1
 
             if hit_press_time is None:
-                # Missed head
+                # A held LN consumes the column's update until release or
+                # timeout, even if the next note has already expired.
+                expired = obj.time + late_limit
+                if is_v2 and position:
+                    previous = obj_states[col_objs[position - 1].index]
+                    if previous.held_until is not None:
+                        expired = max(expired, previous.held_until)
                 st.head_missed = True
                 st.final_judgement = JUDGEMENT_MISS
                 raw_events.append(HitEvent(
-                    time=obj.time + late_limit,
+                    time=expired,
                     object_index=obj.index,
                     object_time=obj.time,
                     column=col,
-                    offset_ms=late_limit,
+                    offset_ms=expired - obj.time,
                     judgement=JUDGEMENT_MISS,
                     is_hold_head=obj.is_hold,
                 ))

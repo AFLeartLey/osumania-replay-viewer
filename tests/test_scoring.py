@@ -131,6 +131,25 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual([e.time for e in result.hit_events], [500, 1106, 1161])
         self.assertEqual(result.final_counts["miss"], 2)
 
+    def test_v2_held_column_delays_only_its_own_miss(self):
+        chart = [HitObject(0, 0, 1000, 1400, True),
+                 HitObject(1, 0, 1420, 1420, False),
+                 HitObject(2, 1, 1530, 1530, False)]
+        result = simulate(V2, chart, [(1000, 1), (1530, 3), (1580, 0)])
+        self.assertEqual([(e.object_index, e.time) for e in result.hit_events],
+                         [(0, 1000), (2, 1530), (0, 1559), (1, 1559)])
+        self.assertEqual(result.hit_events[-1].offset_ms, 139)
+        self.assertEqual(result.final_max_combo, 2)
+        released = simulate(V2, chart, [(1000, 1), (1530, 3), (1540, 0)])
+        self.assertEqual(released.hit_events[-1].time, 1540)
+        self.assertEqual(released.final_counts["miss"], 1)
+
+    def test_v2_unplayed_hold_does_not_block_next_miss(self):
+        chart = [HitObject(0, 0, 1000, 1400, True),
+                 HitObject(1, 0, 1420, 1420, False)]
+        result = simulate(V2, chart, [(900, 0), (1600, 0)])
+        self.assertEqual([e.time for e in result.hit_events], [1106, 1526, 1559])
+
     def test_v2_window_boundary_and_unplayed_hold(self):
         self.assertEqual(compute_hit_windows(9, V2).w_max, 15)
         chart = [HitObject(0, 0, 1000, 1150, True)]
