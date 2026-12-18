@@ -35,7 +35,7 @@ export function createMarkers(player, fmtTime) {
       const row = document.createElement('button');
       const label = categories.find(c => c[0] === kind)[1];
       row.style.borderLeftColor = (options[kind].enabled ? options[kind] : options.break).color;
-      row.textContent = fmtTime(time) + '　 第 ' + lane + ' 轨　 ' + label + (broken ? ' · 断连' : '');
+      row.textContent = fmtTime(time) + '　 第 ' + lane + ' 轨　 ' + label + (broken && kind !== 'break' ? ' · 断连' : '');
       row.onclick = () => player.seek(time - 1000);
       list.append(row);
     }
@@ -74,7 +74,7 @@ export function createMarkers(player, fmtTime) {
     player.seek(time);
     showPage(Math.floor(selected.indexOf(event) / perPage));
     const title = categories.find(row => row[0] === kind)[1];
-    $('markCount').textContent = selected.length + ' 处 · ' + fmtTime(time) + ' · 第 ' + column + ' 轨 ' + title + (broken ? ' 断连' : '');
+    $('markCount').textContent = selected.length + ' 处 · ' + fmtTime(time) + ' · 第 ' + column + ' 轨 ' + title + (broken && kind !== 'break' ? ' 断连' : '');
   }
 
   canvas.onclick = e => {

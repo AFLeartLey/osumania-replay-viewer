@@ -68,3 +68,28 @@ class ScoreTests(unittest.TestCase):
         combo = 200_000 * math.log(4) / math.log(12)
         self.assertEqual(result.combo_score, round(combo))
         self.assertEqual(result.final_score, round(combo + 800_000 * (2 / 3) ** (2 + 4 / 3)))
+
+    def test_v2_drop_then_regrab_is_one_tail_not_an_extra_hit(self):
+        chart = [HitObject(0, 0, 1000, 1500, True), HitObject(1, 1, 1350, 1350, False)]
+        result = simulate(V2, chart, [(1000, 1), (1250, 0), (1300, 1),
+                                      (1350, 3), (1370, 1), (1500, 0)])
+        self.assertEqual(result.hold_drops, [(1250, 0)])
+        self.assertEqual(result.state_at(1251)["combo"], 0)
+        self.assertEqual(result.state_at(1351)["combo"], 1)
+        self.assertEqual(result.combo_segments, [1, 2])
+        self.assertEqual(result.hit_events[-1].judgement, "50")
+        self.assertEqual(result.hit_events[-1].time, 1500)
+        self.assertEqual(len(result.hit_events), 3)
+
+    def test_v2_overlapping_held_key_delays_missed_tail_until_keyup(self):
+        chart = [HitObject(0, 0, 500, 500, False), HitObject(1, 0, 1000, 1172, True)]
+        result = simulate(V2, chart, [(500, 1), (1161, 0)])
+        self.assertEqual([e.time for e in result.hit_events], [500, 1106, 1161])
+        self.assertEqual(result.final_counts["miss"], 2)
+
+    def test_v2_window_boundary_and_unplayed_hold(self):
+        self.assertEqual(compute_hit_windows(9, V2).w_max, 15)
+        chart = [HitObject(0, 0, 1000, 1150, True)]
+        result = simulate(V2, chart, [(500, 0), (1900, 0)])
+        self.assertEqual([e.time for e in result.hit_events], [1106, 1309])
+        self.assertEqual(result.final_counts["miss"], 2)

@@ -286,8 +286,12 @@ class AppState:
                 "name": self.skin.name if self.skin else "osu!stable Default",
             },
             "timeline": self.timeline_bounds(),
-            "markers": [[round(ev.time), ev.judgement, ev.combo_break, ev.column + 1]
-                        for ev in self.sim.hit_events],
+            "markers": sorted(
+                [[round(ev.time), ev.judgement, ev.combo_break, ev.column + 1]
+                 for ev in self.sim.hit_events]
+                + [[round(t), "break", True, col + 1] for t, col in self.sim.hold_drops],
+                key=lambda row: row[0],
+            ),
         }
 
     def build_frame_bundle(self, time_ms: float, include_analysis: bool = True) -> Optional[Dict[str, Any]]:

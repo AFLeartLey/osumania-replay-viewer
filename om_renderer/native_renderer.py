@@ -702,13 +702,15 @@ class NativeManiaRenderer:
                     st is not None
                     and st.head_hit_time is not None
                     and time_ms >= st.head_hit_time
+                    and bool(key_mask & (1 << col))
                     and (st.tail_end_time is None or time_ms < st.tail_end_time)
                 )
                 dimmed_ln = (
                     st is not None
                     and (
                         (st.head_missed and time_ms > obj.time + self.sim.windows.w_50)
-                        or (st.dropped_early and st.tail_end_time is not None and time_ms >= st.tail_end_time)
+                        or (st.dropped_early and st.head_hit_time is not None
+                            and time_ms >= st.head_hit_time and not actively_held)
                     )
                 )
                 ln_opacity = 0.42 if dimmed_ln else 1.0
