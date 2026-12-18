@@ -198,6 +198,25 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual([e.time for e in result.hit_events], [700, 1135, 1135, 1135])
         self.assertEqual(result.final_counts["miss"], 2)
 
+    def test_v2_stall_crosses_both_head_windows(self):
+        chart = [HitObject(0, 0, 1000, 1200, True)]
+        frames = [(1070, 0), (1086, 0), (1140, 0), (1147, 0), (1360, 0)]
+        result = simulate(V2, chart, frames)
+        self.assertEqual([e.time for e in result.hit_events], [1140, 1140])
+        # Pressing on the first update prevents the idle check.
+        frames[2:] = [(1140, 1), (1147, 1), (1200, 0)]
+        result = simulate(V2, chart, frames)
+        self.assertEqual(result.hit_events[-1].time, 1200)
+        self.assertEqual(result.hit_events[-1].judgement, "300g")
+
+    def test_v2_regrab_restores_idle_checks_after_early_missed_head(self):
+        chart = [HitObject(0, 0, 1000, 1500, True), HitObject(1, 1, 1080, 1080, False)]
+        result = simulate(V2, chart, [(850, 1), (910, 0), (980, 1), (1050, 0),
+                                      (1080, 2), (1082, 2), (1090, 3), (1500, 0)])
+        self.assertEqual(result.hit_events[0].judgement, "miss")
+        self.assertEqual(result.state_at(1082)["combo"], 0)
+        self.assertEqual(result.final_max_combo, 1)
+
     def test_v2_held_column_delays_only_its_own_miss(self):
         chart = [HitObject(0, 0, 1000, 1400, True),
                  HitObject(1, 0, 1420, 1420, False),

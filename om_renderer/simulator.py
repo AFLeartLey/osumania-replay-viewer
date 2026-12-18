@@ -640,7 +640,8 @@ def _v2_tail(
             cursor += 1
         # A previous LN may already have consumed this release edge.
         # Its key-up still permits an idle check on the newly expired LN.
-        if obj.time + windows.w_50 <= check < timeout:
+        pressing = cursor < len(edges) and edges[cursor] == (check, True)
+        if not pressing and obj.time + windows.w_50 <= check < timeout:
             if check >= opening:
                 when = check
             else:
@@ -653,6 +654,9 @@ def _v2_tail(
         cursor += 1
         if down:
             held = True
+            # A re-grab clears the previous head result for subsequent
+            # idle checks. It does not replace the scored head judgement.
+            valid_head = True
         elif held:
             held = False
             released = t
@@ -804,6 +808,15 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     previous = obj_states[col_objs[position - 1].index]
                     if previous.held_until is not None:
                         expired = max(expired, previous.held_until)
+                if is_v2 and obj.is_hold:
+                    # A stall can cross both head windows. If normal sampling
+                    # resumes around the gap, run the first idle check on
+                    # that update rather than inventing an intervening one.
+                    k = bisect.bisect_left(kf_times, expired)
+                    if (1 < k < len(kf_times) - 1
+                            and kf_times[k - 1] - kf_times[k - 2] <= max_gap
+                            and kf_times[k + 1] - kf_times[k] <= max_gap):
+                        expired = kf_times[k]
                 st.head_missed = True
                 st.final_judgement = JUDGEMENT_MISS
                 raw_events.append(HitEvent(
