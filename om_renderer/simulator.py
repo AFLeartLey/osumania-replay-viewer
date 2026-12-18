@@ -952,16 +952,20 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     # in the same frame starts a new combo before this tick is awarded.
     ticks_after = {}
     deferred = []
+    first_expiry = {}
+    if ticks and timed_misses:
+        for t, frame, index in event_keys:
+            if frame == 0 and index in timed_misses:
+                first_expiry.setdefault(t, index)
     pending_ticks, ticks = ticks, []
     for due, update, index in pending_ticks:
-        if timed_misses:
+        if first_expiry.get(update, index) < index:
+            # Other columns may score between the expiry and this LN.
             pos = bisect.bisect_left(event_keys, (update, 0, index)) - 1
-            if (pos >= 0 and raw_events[pos].time == update
-                    and raw_events[pos].object_index in timed_misses):
-                ticks_after[pos] = ticks_after.get(pos, 0) + 1
-                deferred.append(update)
-                continue
-        ticks.append(due)
+            ticks_after[pos] = ticks_after.get(pos, 0) + 1
+            deferred.append(update)
+        else:
+            ticks.append(due)
     ticks.sort()
     if ticks and gaps:
         times = ticks

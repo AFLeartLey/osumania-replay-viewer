@@ -68,6 +68,14 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual([(e.time, e.object_index) for e in result.hit_events],
                          [(1181, 0), (1181, 1)])
 
+    def test_v1_chord_between_expiry_and_tick(self):
+        chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 1, 1060, 1060, False),
+                 HitObject(2, 2, 1080, 1250, True)]
+        result = simulate(0, chart, [(1005, 4), (1104, 4), (1106, 6), (1180, 0)])
+        self.assertEqual(result.hit_events[1].combo_at_judgement, 1)
+        self.assertEqual(result.state_at(1106)["combo"], 2)
+        self.assertEqual(result.final_max_combo, 3)
+
     def test_chord_order_and_same_frame_break(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.osu"
