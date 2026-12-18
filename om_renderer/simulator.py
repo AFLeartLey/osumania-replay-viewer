@@ -619,7 +619,7 @@ def _v2_tail(
     obj: HitObject, state: ObjectRuntimeState, windows: HitWindows,
     edges: List[Tuple[float, bool]], cursor: int, next_time: float,
     drops: List[Tuple[float, int, int]], gaps: List[Tuple[float, float, int, int, float]],
-    head_expiry: Optional[float] = None,
+    head_expiry: Optional[float] = None, press_on_update: bool = True,
 ) -> Tuple[int, HitEvent]:
     """Resolve the end of a hold independently of its head and any combo drops."""
     end = obj.end_time
@@ -642,11 +642,18 @@ def _v2_tail(
         look = cursor
         while look < len(edges) and edges[look][0] < check:
             look += 1
+        pressing = press_on_update and look < len(edges) and edges[look] == (check, True)
+        if pressing and check > cutoff:
+            # The next note owns this press. Its physical key state delays
+            # the missed hold's idle check until key-up, just as for a key
+            # already down. A later frame in this ms cannot delay the check.
+            look += 1
+            if look < len(edges):
+                pressing = False
         if look < len(edges) and not edges[look][1]:
             check = edges[look][0]
         # A previous LN may already have consumed this release edge.
         # Its key-up still permits an idle check on the newly expired LN.
-        pressing = look < len(edges) and edges[look] == (check, True)
         if not pressing and obj.time + windows.w_50 <= check < timeout:
             if check >= opening:
                 when = check
@@ -855,8 +862,10 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     is_hold_head=obj.is_hold,
                 ))
                 if obj.is_hold and is_v2:
-                    edge_idx, tail = _v2_tail(obj, st, windows, col_edges, edge_idx, next_time,
-                                              drops, gaps, expired)
+                    edge_idx, tail = _v2_tail(
+                        obj, st, windows, col_edges, edge_idx, next_time, drops, gaps,
+                        expired, press_on_update=(expired, col, False) not in later_edges,
+                    )
                     raw_events.append(tail)
                 continue
 

@@ -236,6 +236,16 @@ class ScoreTests(unittest.TestCase):
             (0, 1191, "miss"), (1, 1191, "300g"),
         ])
 
+    def test_v2_next_press_on_expiry_delays_idle_check_until_keyup(self):
+        chart = [HitObject(0, 0, 1000, 1050, True), HitObject(1, 0, 1100, 1160, True)]
+        frames = [(1095, 0), (1106, 1), (1160, 0)]
+        result = simulate(V2, chart, frames)
+        self.assertEqual(result.object_states[0].tail_end_time, 1160)
+        self.assertEqual(result.final_counts["geki"], 2)
+        frames.insert(1, (1106, 0))
+        earlier = simulate(V2, chart, frames)
+        self.assertEqual(earlier.object_states[0].tail_end_time, 1209)
+
     def test_v2_tap_expiry_reserves_only_its_own_update(self):
         chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 0, 1120, 1120, False)]
         for expiry in (1106, 1108):
