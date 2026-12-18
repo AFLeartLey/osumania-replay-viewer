@@ -524,7 +524,7 @@ def _extract_key_edges(replay: ReplayData, key_count: int) -> Tuple[List[List[Tu
     return edges, intervals, times, masks
 
 
-def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks):
+def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks, later_edges):
     """V1 has one combined result and independent 100 ms hold ticks."""
     start, end = obj.time, obj.end_time
     when = end + windows.w_100
@@ -554,7 +554,9 @@ def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks):
         elif press is not None and release is None:
             release = t
             tick = press + 100
-            while max(start, tick) < release and tick <= end:
+            # A tick can precede key-up in an earlier frame of the same ms.
+            last_held = release if (release, obj.column, True) in later_edges else release - 1
+            while max(start, tick) <= last_held and tick <= end:
                 ticks.append(max(start, tick))
                 tick += 100
             if t >= opening:
@@ -700,6 +702,17 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     else:
         edges, intervals, kf_times, kf_masks = _extract_key_edges(replay, key_count)
 
+    # Stable can record several input states within the same millisecond.
+    # Only simultaneous changes in one frame follow beatmap object order.
+    later_edges = {}
+    for i in range(1, len(kf_times)):
+        if kf_times[i] == kf_times[i - 1]:
+            changed = kf_masks[i] ^ kf_masks[i - 1]
+            while changed:
+                bit = changed & -changed
+                later_edges[kf_times[i], bit.bit_length() - 1, not (bit & kf_masks[i])] = i
+                changed ^= bit
+
     # Match key presses/releases per column to hit objects
     raw_events: List[HitEvent] = []
     drops = []
@@ -731,7 +744,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
 
             if not is_v2:
                 if obj.is_hold:
-                    edge_idx, tail = _v1_hold(obj, st, windows, col_edges, edge_idx, drops, gaps, ticks)
+                    edge_idx, tail = _v1_hold(obj, st, windows, col_edges, edge_idx, drops, gaps, ticks, later_edges)
                     raw_events.append(tail)
                     blocked_until = obj.time
                     continue
@@ -803,25 +816,11 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     raw_events.append(tail)
                     continue
 
-    if is_v2:
-        # Stable can record several input states within the same millisecond.
-        # Only simultaneous changes in one frame follow beatmap object order.
-        later_edges = {}
-        for i in range(1, len(kf_times)):
-            if kf_times[i] == kf_times[i - 1]:
-                changed = kf_masks[i] ^ kf_masks[i - 1]
-                while changed:
-                    bit = changed & -changed
-                    later_edges[kf_times[i], bit.bit_length() - 1, not (bit & kf_masks[i])] = i
-                    changed ^= bit
+    def event_order(e):
+        rank = later_edges.get((e.time, e.column, e.is_hold_tail), 0)
+        return e.time, rank, e.object_index
 
-        def event_order(e):
-            rank = later_edges.get((e.time, e.column, e.is_hold_tail), 0)
-            return e.time, rank, e.object_index
-
-        raw_events.sort(key=event_order)
-    else:
-        raw_events.sort(key=lambda e: (e.time, e.object_index))
+    raw_events.sort(key=event_order)
 
     # Score, accuracy, combo, HP, UR accumulation
     total_judgements = max(1, len(raw_events))

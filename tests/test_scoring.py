@@ -26,8 +26,17 @@ def simulate(mods, objects, edges):
 class ScoreTests(unittest.TestCase):
     def test_same_time_inputs_keep_frame_order(self):
         chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 1, 1030, 1030, False)]
-        result = simulate(V2, chart, [(1030, 2), (1030, 3)])
-        self.assertEqual([e.column for e in result.hit_events], [1, 0])
+        for mods in (0, V2):
+            result = simulate(mods, chart, [(1030, 2), (1030, 3)])
+            self.assertEqual([e.column for e in result.hit_events], [1, 0])
+
+    def test_v1_tick_before_same_millisecond_release(self):
+        chart = [HitObject(0, 0, 1000, 1200, True)]
+        early = simulate(0, chart, [(1000, 1), (1200, 0)])
+        late = simulate(0, chart, [(1000, 1), (1200, 1), (1200, 0)])
+        self.assertEqual(early.combo_ticks, [1100])
+        self.assertEqual(late.combo_ticks, [1100, 1200])
+        self.assertEqual(late.final_max_combo, 3)
 
     def test_chord_order_and_same_frame_break(self):
         with tempfile.TemporaryDirectory() as folder:
