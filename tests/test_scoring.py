@@ -93,6 +93,16 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.state_at(1140)["combo"], 1)
         self.assertEqual(result.hit_events[-1].combo, 2)
 
+    def test_v2_idle_update_in_last_ms_before_regrab(self):
+        chart = [HitObject(0, 0, 1000, 1500, True), HitObject(1, 1, 1060, 1060, False)]
+        frames = [(1000, 1), (1030, 0), (1060, 2), (1060, 2), (1061, 3), (1500, 0)]
+        self.assertEqual(simulate(V2, chart, frames).combo_segments, [1, 1, 1])
+
+    def test_v2_release_on_last_head_window_ms_allows_one_more_idle_check(self):
+        chart = [HitObject(0, 1, 980, 1131, True), HitObject(1, 0, 1000, 1500, True)]
+        frames = [(1000, 3), (1130, 2), (1131, 0), (1135, 1), (1500, 0)]
+        self.assertEqual(simulate(V2, chart, frames).state_at(1131)["combo"], 0)
+
     def test_expiry_on_next_recorded_update(self):
         chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 1, 1100, 1100, False)]
         for mods in (0, V2):
@@ -180,6 +190,12 @@ class ScoreTests(unittest.TestCase):
         chart = [HitObject(0, 0, 500, 500, False), HitObject(1, 0, 1000, 1172, True)]
         result = simulate(V2, chart, [(500, 1), (1161, 0)])
         self.assertEqual([e.time for e in result.hit_events], [500, 1106, 1161])
+        self.assertEqual(result.final_counts["miss"], 2)
+
+    def test_v2_previous_release_also_checks_expired_hold(self):
+        chart = [HitObject(0, 0, 700, 990, True), HitObject(1, 0, 1000, 1172, True)]
+        result = simulate(V2, chart, [(700, 1), (1135, 0)])
+        self.assertEqual([e.time for e in result.hit_events], [700, 1135, 1135, 1135])
         self.assertEqual(result.final_counts["miss"], 2)
 
     def test_v2_held_column_delays_only_its_own_miss(self):

@@ -615,6 +615,7 @@ def _v2_tail(
     obj: HitObject, state: ObjectRuntimeState, windows: HitWindows,
     edges: List[Tuple[float, bool]], cursor: int, next_time: float,
     drops: List[Tuple[float, int, int]], gaps: List[Tuple[float, float, int, int, float]],
+    head_expiry: Optional[float] = None,
 ) -> Tuple[int, HitEvent]:
     """Resolve the end of a hold independently of its head and any combo drops."""
     end = obj.end_time
@@ -631,18 +632,20 @@ def _v2_tail(
     if not held:
         # A missed head cannot acquire the key held over from a previous note.
         # Its idle check is delayed until that key is released.
-        check = obj.time + windows.w_100
+        check = head_expiry if head_expiry is not None else obj.time + windows.w_100
         while cursor < len(edges) and edges[cursor][0] < check:
             cursor += 1
         if cursor < len(edges) and not edges[cursor][1]:
             check = edges[cursor][0]
             cursor += 1
-            if obj.time + windows.w_50 <= check < timeout:
-                if check >= opening:
-                    when = check
-                else:
-                    drops.append((check, obj.column, obj.index))
-                    state.dropped_early = True
+        # A previous LN may already have consumed this release edge.
+        # Its key-up still permits an idle check on the newly expired LN.
+        if obj.time + windows.w_50 <= check < timeout:
+            if check >= opening:
+                when = check
+            else:
+                drops.append((check, obj.column, obj.index))
+                state.dropped_early = True
     while cursor < len(edges):
         t, down = edges[cursor]
         if t >= when or (down and t > cutoff):
@@ -658,7 +661,7 @@ def _v2_tail(
                 break
             state.dropped_early = True
             drops.append((t, obj.column, obj.index))
-            if valid_head and t < obj.time + windows.w_50:
+            if valid_head and t <= obj.time + windows.w_50:
                 regrab = edges[cursor][0] if cursor < len(edges) else math.inf
                 until = min(obj.time + windows.w_50 + 1, regrab - 1, opening - 1)
                 if until > t:
@@ -813,7 +816,8 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     is_hold_head=obj.is_hold,
                 ))
                 if obj.is_hold and is_v2:
-                    edge_idx, tail = _v2_tail(obj, st, windows, col_edges, edge_idx, next_time, drops, gaps)
+                    edge_idx, tail = _v2_tail(obj, st, windows, col_edges, edge_idx, next_time,
+                                              drops, gaps, expired)
                     raw_events.append(tail)
                 continue
 
@@ -896,14 +900,13 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             for j in range(first, last):
                 t, frame, _ = event_keys[j]
                 reset_keys.add((t, frame, index))
-                if t >= end:
-                    continue
                 # An idle hold is checked again on the following replay
                 # frame. That frame may share the timestamp of this hit,
                 # or already contain a re-grab / enter the tail window.
                 current = frame or bisect.bisect_left(kf_times, t)
                 following = current + 1 if current < len(kf_times) and kf_times[current] == t else current
-                if following < len(kf_times) and kf_times[following] < stop:
+                if (following < len(kf_times) and kf_times[following] < stop
+                        and (t < end or (is_v2 and kf_times[following] == t))):
                     # The idle state expires at the end of the head
                     # window. Never carry its reset into a later chord.
                     update = min(end, kf_times[following])
