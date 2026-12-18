@@ -246,6 +246,32 @@ class ScoreTests(unittest.TestCase):
         on_next = simulate(V2, chart, [(1104, 0), (1120, 1)])
         self.assertEqual(on_next.final_counts["geki"], 1)
 
+    def test_v2_tap_expiry_after_isolated_stall(self):
+        chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 0, 1120, 1120, False)]
+        result = simulate(V2, chart, [(1040, 0), (1056, 0), (1110, 1), (1115, 1)])
+        self.assertEqual(result.hit_events[0].time, 1110)
+        self.assertEqual(result.final_counts["miss"], 2)
+        chart[1] = HitObject(1, 0, 1150, 1150, False)
+        later = simulate(V2, chart, [(1060, 0), (1076, 0), (1135, 1), (1140, 1)])
+        self.assertEqual(later.final_counts["geki"], 1)
+
+    def test_v2_idle_update_preceding_regrab_in_same_ms(self):
+        chart = [HitObject(0, 0, 1000, 1500, True), HitObject(1, 1, 1060, 1060, False)]
+        frames = [(1000, 1), (1040, 0), (1060, 2), (1061, 2), (1061, 3), (1500, 0)]
+        result = simulate(V2, chart, frames)
+        self.assertEqual(result.state_at(1060)["combo"], 1)
+        self.assertEqual(result.state_at(1061)["combo"], 0)
+        self.assertEqual(result.combo_segments, [1, 1, 1])
+
+    def test_v2_zero_duration_hold_still_has_a_tail(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "short.osu"
+            path.write_text("osu file format v14\n[Difficulty]\nCircleSize:4\n[HitObjects]\n"
+                            "64,192,1000,128,0,1000:0:0:0:0:\n")
+            chart = parse_beatmap(path).hit_objects
+        result = simulate(V2, chart, [(1000, 1), (1050, 0)])
+        self.assertEqual([e.judgement for e in result.hit_events], ["300g", "300"])
+
     def test_v2_regrab_timeout_keeps_prior_release_offset(self):
         chart = [HitObject(0, 0, 1000, 1100, True)]
         for release, grade in [(905, "50"), (904, "miss")]:

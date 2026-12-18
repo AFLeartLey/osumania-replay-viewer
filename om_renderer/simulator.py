@@ -673,7 +673,9 @@ def _v2_tail(
             drops.append((t, obj.column, obj.index))
             if valid_head and t <= obj.time + windows.w_50:
                 regrab = edges[cursor][0] if cursor < len(edges) else math.inf
-                until = min(obj.time + windows.w_50 + 1, regrab - 1, opening - 1)
+                # Re-grabs end the gap at a particular frame, which can
+                # follow another idle update in the same millisecond.
+                until = min(obj.time + windows.w_50 + 1, opening - 1)
                 if until > t:
                     gaps.append((t, until, obj.column, obj.index, min(regrab, opening)))
                 if opening <= obj.time + windows.w_50 + 1 and opening < regrab:
@@ -826,23 +828,23 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     previous = obj_states[col_objs[position - 1].index]
                     if previous.held_until is not None:
                         expired = max(expired, previous.held_until)
-                if is_v2 and not obj.is_hold and scan < n_edges:
-                    # The column target is selected before expiring the tap.
-                    # A press on that update cannot fall through to a future
-                    # note. A later frame in the same millisecond can.
-                    t, down = col_edges[scan]
-                    if (down and t < next_time and (t, col, False) not in later_edges
-                            and t == _frame_at_or_after(kf_times, expired, max_gap)):
-                        edge_idx = scan + 1
-                if is_v2 and obj.is_hold:
-                    # A stall can cross both head windows. If normal sampling
-                    # resumes around the gap, run the first idle check on
-                    # that update rather than inventing an intervening one.
+                if is_v2:
+                    # After an isolated stall, a hold still needs an idle
+                    # check. A tap can only reserve input inside its window.
                     k = bisect.bisect_left(kf_times, expired)
                     if (1 < k < len(kf_times) - 1
+                            and (obj.is_hold or kf_times[k] <= obj.time + windows.w_50)
                             and kf_times[k - 1] - kf_times[k - 2] <= max_gap
                             and kf_times[k + 1] - kf_times[k] <= max_gap):
                         expired = kf_times[k]
+                    if not obj.is_hold and scan < n_edges:
+                        # Select the column target before expiring the tap.
+                        # Only a later update can hit a future note.
+                        t, down = col_edges[scan]
+                        if (down and t <= obj.time + windows.w_50 and t < next_time
+                                and (t, col, False) not in later_edges
+                                and t == _frame_at_or_after(kf_times, expired, max_gap)):
+                            edge_idx = scan + 1
                 st.head_missed = True
                 st.final_judgement = JUDGEMENT_MISS
                 raw_events.append(HitEvent(
@@ -939,7 +941,8 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                       for t, col, index in drops}
         for start, end, col, index, stop in gaps:
             first = bisect.bisect_left(event_keys, (start, later_edges.get((start, col, True), 0)))
-            last = bisect.bisect_left(event_keys, (end + 1,))
+            stop_frame = later_edges.get((stop, col, False), 0) if is_v2 and stop <= end else 0
+            last = bisect.bisect_left(event_keys, min((end + 1, 0), (stop, stop_frame)))
             for j in range(first, last):
                 t, frame, _ = event_keys[j]
                 reset_keys.add((t, frame, index))
@@ -948,7 +951,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                 # or already contain a re-grab / enter the tail window.
                 current = frame or bisect.bisect_left(kf_times, t)
                 following = current + 1 if current < len(kf_times) and kf_times[current] == t else current
-                if (following < len(kf_times) and kf_times[following] < stop
+                if (following < len(kf_times) and (kf_times[following], following) < (stop, stop_frame)
                         and (t < end or (is_v2 and kf_times[following] == t))):
                     # The idle state expires at the end of the head
                     # window. Never carry its reset into a later chord.

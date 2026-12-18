@@ -38,7 +38,7 @@ class HitObject:
     index: int
     column: int               # 0 .. key_count - 1
     time: float               # ms (start / head time)
-    end_time: float           # ms (= time for regular note, > time for LN)
+    end_time: float           # ms (a zero-duration LN can also end at time)
     is_hold: bool
     hit_sound: int = 0        # bitmask: 2=whistle, 4=finish, 8=clap
     normal_set: int = 0
@@ -343,7 +343,7 @@ def parse_beatmap(path: str | Path, key_count_override: Optional[int] = None) ->
             continue
 
         col = _column_from_x(x, bm.key_count)
-        is_hold = bool(obj_type & 128)
+        is_hold = bool(obj_type & 128) and len(parts) >= 6
         end_time = time_ms
         normal_set = 0
         addition_set = 0
@@ -351,14 +351,16 @@ def parse_beatmap(path: str | Path, key_count_override: Optional[int] = None) ->
         volume = 0
         filename = ""
 
-        if is_hold and len(parts) >= 6:
+        if is_hold:
             # Format: endTime:normalSet:additionSet:index:volume:filename
             hs_parts = parts[5].split(":")
             try:
                 end_time = float(hs_parts[0])
             except ValueError:
+                is_hold = False
                 end_time = time_ms
             if end_time < time_ms:
+                is_hold = False
                 end_time = time_ms
             if len(hs_parts) >= 2 and hs_parts[1]:
                 normal_set = int(hs_parts[1])
@@ -393,7 +395,7 @@ def parse_beatmap(path: str | Path, key_count_override: Optional[int] = None) ->
                 column=col,
                 time=time_ms,
                 end_time=end_time,
-                is_hold=is_hold and (end_time > time_ms),
+                is_hold=is_hold,
                 hit_sound=hit_sound,
                 normal_set=normal_set,
                 addition_set=addition_set,
