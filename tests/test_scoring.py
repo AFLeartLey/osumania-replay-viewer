@@ -279,6 +279,12 @@ class ScoreTests(unittest.TestCase):
             self.assertEqual(result.hit_events[-1].time, 1259)
             self.assertEqual(result.hit_events[-1].judgement, grade)
 
+    def test_v2_opening_hold_uses_initial_release_timestamp_on_timeout(self):
+        chart = [HitObject(0, 0, 25, 65, True)]
+        result = simulate(V2, chart, [(21, 1), (224, 1), (316, 0)])
+        self.assertEqual([(e.time, e.judgement) for e in result.hit_events],
+                         [(21, "300g"), (224, "200")])
+
     def test_v2_stall_crosses_both_head_windows(self):
         chart = [HitObject(0, 0, 1000, 1200, True)]
         frames = [(1070, 0), (1086, 0), (1140, 0), (1147, 0), (1360, 0)]

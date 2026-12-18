@@ -685,14 +685,12 @@ def _v2_tail(
         state.held_until = timeout
     elif released is not None:
         state.held_until = released
-    # Timeout while re-grabbed keeps the last release offset. A broken
-    # hold can still receive a 50 inside the extended release window.
-    if released is None:
-        grade = JUDGEMENT_MISS
-    else:
-        grade = windows.judge(abs(released - end) / 1.5)
-        if state.dropped_early and grade != JUDGEMENT_MISS:
-            grade = JUDGEMENT_50
+    # Stable grades the last release timestamp even at timeout. Its initial
+    # value of zero is within the release window for some opening notes.
+    last_release = 0 if released is None else released
+    grade = windows.judge(abs(last_release - end) / 1.5)
+    if state.dropped_early and grade != JUDGEMENT_MISS:
+        grade = JUDGEMENT_50
     state.final_judgement = grade
     state.tail_end_time = when
     return cursor, HitEvent(time=when, object_index=obj.index, object_time=end, column=obj.column,
