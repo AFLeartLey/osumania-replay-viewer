@@ -166,6 +166,7 @@ class HitEvent:
     is_hold_head: bool = False
     is_hold_tail: bool = False
     combo_break: bool = False
+    combo_at_judgement: int = 0
     # Cumulative state right after this event:
     score: int = 0
     combo: int = 0
@@ -593,7 +594,7 @@ def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks):
 def _v2_tail(
     obj: HitObject, state: ObjectRuntimeState, windows: HitWindows,
     edges: List[Tuple[float, bool]], cursor: int, next_time: float,
-    drops: List[Tuple[float, int]], gaps: List[Tuple[float, float, int]],
+    drops: List[Tuple[float, int, int]], gaps: List[Tuple[float, float, int, int]],
 ) -> Tuple[int, HitEvent]:
     """Resolve the end of a hold independently of its head and any combo drops."""
     end = obj.end_time
@@ -620,7 +621,7 @@ def _v2_tail(
                 if check >= opening:
                     when = check
                 else:
-                    drops.append((check, obj.column))
+                    drops.append((check, obj.column, obj.index))
                     state.dropped_early = True
     while cursor < len(edges):
         t, down = edges[cursor]
@@ -636,12 +637,12 @@ def _v2_tail(
                 when = t
                 break
             state.dropped_early = True
-            drops.append((t, obj.column))
+            drops.append((t, obj.column, obj.index))
             if valid_head and t < obj.time + windows.w_50:
                 regrab = edges[cursor][0] if cursor < len(edges) else math.inf
-                until = min(obj.time + windows.w_50 + 1, regrab - 1, opening)
+                until = min(obj.time + windows.w_50 + 1, regrab - 1, opening - 1)
                 if until > t:
-                    gaps.append((t, until, obj.column))
+                    gaps.append((t, until, obj.column, obj.index))
                 if opening <= obj.time + windows.w_50 + 1 and opening < regrab:
                     when = opening
                     break
@@ -802,7 +803,25 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     raw_events.append(tail)
                     continue
 
-    raw_events.sort(key=lambda e: (e.time, e.object_index))
+    if is_v2:
+        # Stable can record several input states within the same millisecond.
+        # Only simultaneous changes in one frame follow beatmap object order.
+        later_edges = {}
+        for i in range(1, len(kf_times)):
+            if kf_times[i] == kf_times[i - 1]:
+                changed = kf_masks[i] ^ kf_masks[i - 1]
+                while changed:
+                    bit = changed & -changed
+                    later_edges[kf_times[i], bit.bit_length() - 1, not (bit & kf_masks[i])] = i
+                    changed ^= bit
+
+        def event_order(e):
+            rank = later_edges.get((e.time, e.column, e.is_hold_tail), 0)
+            return e.time, rank, e.object_index
+
+        raw_events.sort(key=event_order)
+    else:
+        raw_events.sort(key=lambda e: (e.time, e.object_index))
 
     # Score, accuracy, combo, HP, UR accumulation
     total_judgements = max(1, len(raw_events))
@@ -812,12 +831,37 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     score_acc = 0.0
     segments = []
     drops.sort()
-    resets = {t for t, _ in drops}
-    # During an early gap stable keeps breaking combo until the head window
-    # closes. Only resets after an intervening hit can change the timeline.
-    if gaps:
+    reset_after = set()
+    resets = set()
+    if is_v2 and drops:
+        # A release and an unrelated hit may share a frame. Apply the drop
+        # between objects in stable traversal order, not before every hit.
+        event_keys = [event_order(ev) for ev in raw_events]
+        reset_keys = {(t, later_edges.get((t, col, True), 0), index)
+                      for t, col, index in drops}
+        for start, end, col, index in gaps:
+            first = bisect.bisect_left(event_keys, (start, later_edges.get((start, col, True), 0)))
+            last = bisect.bisect_left(event_keys, (end + 1,))
+            for j in range(first, last):
+                t, frame, _ = event_keys[j]
+                reset_keys.add((t, frame, index))
+                if t < end:
+                    reset_keys.add((t + 1, 0, index))
+        for key in reset_keys:
+            t = key[0]
+            pos = bisect.bisect_left(event_keys, key)
+            if pos and raw_events[pos - 1].time == t:
+                reset_after.add(pos - 1)
+            else:
+                resets.add(t)
+        drops = [(t, col) for t, col, index in drops]
+    else:
+        resets.update(t for t, _ in drops)
+    # While a dropped hold remains idle, only intervening hits can
+    # change the combo. The release window itself ends this idle period.
+    if not is_v2 and gaps:
         times = sorted([ev.time for ev in raw_events] + ticks)
-        for start, end, col in gaps:
+        for start, end, *_ in gaps:
             for j in range(bisect.bisect_left(times, start), bisect.bisect_left(times, end)):
                 resets.add(times[j] + 1)
     resets = sorted(resets)
@@ -956,6 +1000,10 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             var = max(0.0, (offsets_sq_sum / offsets_n) - (mean_off * mean_off)) if offsets_n > 0 else 0.0
             ur = math.sqrt(var) * 10.0
 
+        ev.combo_at_judgement = combo
+        if idx_ev in reset_after and combo:
+            segments.append(combo)
+            combo = 0
         ev.score = int(round(score_acc))
         ev.combo = combo
         ev.max_combo = max_combo

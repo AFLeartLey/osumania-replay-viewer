@@ -1,8 +1,10 @@
 import math
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from om_renderer.beatmap import Beatmap, HitObject
+from om_renderer.beatmap import Beatmap, HitObject, parse_beatmap
 from om_renderer.replay import ReplayData, ReplayFrame
 from om_renderer.simulator import compute_hit_windows, recorded_combo_score, simulate_replay
 
@@ -22,6 +24,29 @@ def simulate(mods, objects, edges):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_same_time_inputs_keep_frame_order(self):
+        chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 1, 1030, 1030, False)]
+        result = simulate(V2, chart, [(1030, 2), (1030, 3)])
+        self.assertEqual([e.column for e in result.hit_events], [1, 0])
+
+    def test_chord_order_and_same_frame_break(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "test.osu"
+            path.write_text("osu file format v14\n[Difficulty]\nCircleSize:4\n[HitObjects]\n"
+                            "192,192,1000,1,0,0:0:0:0:\n64,192,1000,128,0,1500:0:0:0:0:\n")
+            chart = parse_beatmap(path).hit_objects
+        self.assertEqual([o.column for o in chart], [1, 0])
+        result = simulate(V2, chart, [(980, 1), (1010, 2), (1100, 3), (1500, 0)])
+        self.assertEqual(result.hit_events[1].combo_at_judgement, 2)
+        self.assertEqual(result.state_at(1010)["combo"], 0)
+        self.assertEqual(result.combo_segments, [2, 1])
+
+    def test_release_window_does_not_repeat_previous_break(self):
+        chart = [HitObject(0, 0, 1000, 1200, True), HitObject(1, 1, 1050, 1050, False)]
+        result = simulate(V2, chart, [(1000, 1), (1040, 0), (1069, 2)])
+        self.assertEqual(result.combo_segments, [1, 2])
+        self.assertEqual(result.hit_events[-1].time, 1070)
+
     def test_v1_drop_splits_ticks_between_judgements(self):
         chart = [HitObject(0, 0, 100, 1000, True)]
         result = simulate(0, chart, [(100, 1), (340, 0), (360, 1), (990, 0)])

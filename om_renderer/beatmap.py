@@ -403,7 +403,9 @@ def parse_beatmap(path: str | Path, key_count_override: Optional[int] = None) ->
             )
         )
 
-    objs.sort(key=lambda o: (o.time, o.column))
+    # Python's stable sort preserves file order within a chord. This also
+    # determines which hit scores before a simultaneous hold break.
+    objs.sort(key=lambda o: o.time)
     for i, o in enumerate(objs):
         o.index = i
     bm.hit_objects = objs
