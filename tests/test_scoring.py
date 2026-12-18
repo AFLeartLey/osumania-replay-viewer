@@ -54,6 +54,20 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.state_at(1105)["combo"], 0)
         self.assertEqual(result.combo_segments[0], 1)
 
+    def test_v1_expiry_splits_ticks_in_object_order(self):
+        chart = [HitObject(0, 0, 990, 1250, True), HitObject(1, 1, 1000, 1000, False),
+                 HitObject(2, 2, 1000, 1250, True)]
+        result = simulate(0, chart, [(1005, 5), (1104, 5), (1106, 5), (1180, 0)])
+        self.assertEqual(result.combo_segments, [1, 3])
+        self.assertEqual(result.state_at(1106)["combo"], 1)
+        self.assertEqual(result.final_max_combo, 3)
+
+    def test_v1_held_tail_timeout_follows_earlier_release_on_update(self):
+        chart = [HitObject(0, 0, 960, 1300, True), HitObject(1, 1, 1000, 1050, True)]
+        result = simulate(0, chart, [(970, 1), (1010, 3), (1175, 3), (1181, 2)])
+        self.assertEqual([(e.time, e.object_index) for e in result.hit_events],
+                         [(1181, 0), (1181, 1)])
+
     def test_chord_order_and_same_frame_break(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.osu"
