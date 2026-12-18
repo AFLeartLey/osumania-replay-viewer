@@ -636,8 +636,9 @@ def _v2_tail(
         while cursor < len(edges) and edges[cursor][0] < check:
             cursor += 1
         if cursor < len(edges) and not edges[cursor][1]:
+            # Observe the physical key-up without claiming it. If this tail
+            # expires first, the next missed hold still needs that edge.
             check = edges[cursor][0]
-            cursor += 1
         # A previous LN may already have consumed this release edge.
         # Its key-up still permits an idle check on the newly expired LN.
         pressing = cursor < len(edges) and edges[cursor] == (check, True)

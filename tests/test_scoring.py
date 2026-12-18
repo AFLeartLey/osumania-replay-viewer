@@ -198,6 +198,13 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual([e.time for e in result.hit_events], [700, 1135, 1135, 1135])
         self.assertEqual(result.final_counts["miss"], 2)
 
+    def test_v2_expired_hold_does_not_consume_future_keyup(self):
+        chart = [HitObject(0, 0, 500, 500, False), HitObject(1, 0, 1000, 1100, True),
+                 HitObject(2, 0, 1150, 1300, True)]
+        result = simulate(V2, chart, [(500, 1), (1290, 0)])
+        self.assertEqual(result.object_states[1].tail_end_time, 1259)
+        self.assertEqual(result.object_states[2].tail_end_time, 1290)
+
     def test_v2_stall_crosses_both_head_windows(self):
         chart = [HitObject(0, 0, 1000, 1200, True)]
         frames = [(1070, 0), (1086, 0), (1140, 0), (1147, 0), (1360, 0)]
