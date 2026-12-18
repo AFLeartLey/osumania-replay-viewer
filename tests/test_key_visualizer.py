@@ -24,7 +24,7 @@ class KeyVisualizerTests(unittest.TestCase):
         self.assertTrue(r.on_lane_key_cfg["below_notes"])
         r.keys, r.col_w, r.col_x = 1, [100], [0]
         r.H, r.scale, r.hit_y = 1080, 1, 540
-        r.iv_start_pos, r.iv_end_pos = [100], [300]
+        r.iv_start_pos, r.iv_end_pos, r.iv_max_end_pos = [100], [300], [300]
         r.sim = SimpleNamespace(key_intervals=[self.interval],
                                 key_interval_prefix_max_end=[300], key_interval_starts=[100])
         for r.upside_down in (True, False):

@@ -117,17 +117,10 @@ class ManiaSkinSection:
 
 def _make_default_mania_section(keys: int) -> ManiaSkinSection:
     sec = ManiaSkinSection(keys=keys)
-    # osu!stable default widths: 30px (or 42px nicer default if no skin) -> use faithful stable default 36px centered for default skin!
-    w = 36.0 if keys <= 4 else (32.0 if keys <= 7 else 28.0)
-    sec.column_widths = [w] * keys
-    total_w = w * keys
-    sec.column_start = round((640.0 - total_w) / 2.0, 1)
+    # Use stable's [Mania] defaults even when the section is absent.
+    sec.column_widths = [30.0] * keys
     sec.column_spacing = [0.0] * max(0, keys - 1)
     sec.column_line_widths = [2.0] * (keys + 1)
-    sec.hit_position = 402.0
-    sec.light_position = 413.0
-    sec.score_position = 300.0
-    sec.combo_position = 135.0
     for i in range(keys):
         sec.colours[i] = (0, 0, 0, 225)
         sec.colour_lights[i] = (55, 195, 255, 220) if _default_lane_types(keys)[i] == "2" else (

@@ -122,16 +122,38 @@ def _key_edge_px(value: float, scale: float) -> int:
     return max(1, round(min(16, value) * scale)) if value > 0 else 0
 
 
+def _scroll_bpm(beatmap: Beatmap) -> float:
+    """Stable counts the first red line from zero and breaks duration ties backwards."""
+    durations: Dict[float, int] = {}
+    end = beatmap.last_object_time
+    for index in range(len(beatmap.timing_points) - 1, -1, -1):
+        tp = beatmap.timing_points[index]
+        if not tp.uninherited or tp.beat_length <= 0 or tp.time > end:
+            continue
+        duration = int(end - (tp.time if index else 0))
+        durations[tp.beat_length] = durations.get(tp.beat_length, 0) + duration
+        end = tp.time
+    if not durations:
+        return max(1, round(beatmap.base_bpm))
+    return max(1, round(60000 / max(durations, key=durations.get)))
+
+
 class ScrollTimeline:
     """Piecewise-linear osu!stable SV/BPM scroll integral for exact note Y positioning."""
 
     def __init__(self, beatmap: Beatmap, scroll_speed: float, scale_with_bpm: bool, clock_rate: float):
-        self.speed = max(1.0, min(40.0, float(scroll_speed)))
-        self.base_px_per_ms = (480.0 * self.speed) / (13720.0 * max(0.25, clock_rate))
+        self.speed = max(1, min(40, round(scroll_speed)))
         self.scale_with_bpm = scale_with_bpm
-        self.base_bpm = max(1.0, beatmap.base_bpm)
+        self.base_bpm = _scroll_bpm(beatmap)
+        # Stable advances 21 logical units per speed step per beat. Fixed speed
+        # normalises once against the map's dominant BPM including DT/HT;
+        # red-line changes and inherited SV still affect individual sections.
+        effective_speed = self.speed
+        if not scale_with_bpm:
+            effective_speed *= 100 / max(1, self.base_bpm * clock_rate)
+        self.base_px_per_ms = 21 * effective_speed * self.base_bpm / 60000
 
-        self.seg_times: List[float] = [-1e9]
+        self.seg_times: List[float] = [0.0]
         self.seg_vels: List[float] = [self.base_px_per_ms]
         self.seg_pos: List[float] = [0.0]
 
@@ -146,7 +168,7 @@ class ScrollTimeline:
             elif not tp.uninherited and tp.beat_length < 0:
                 cur_sv = tp.sv_multiplier
 
-            vel_mult = cur_sv * ((cur_bpm / self.base_bpm) if scale_with_bpm else 1.0)
+            vel_mult = cur_sv * cur_bpm / self.base_bpm
             vel = self.base_px_per_ms * vel_mult
             if changes and abs(changes[-1][0] - tp.time) < 0.01:
                 changes[-1] = (tp.time, vel)
@@ -216,39 +238,18 @@ class NativeManiaRenderer:
 
         self.scroll = ScrollTimeline(beatmap, scroll_speed, scale_scroll_with_bpm, sim.clock_rate)
 
-        # Precompute column screen X bounds (px)
-        self.col_x: List[int] = []
-        self.col_w: List[int] = []
-        cur_lx = self.mania.column_start
-        for i in range(self.keys):
-            cw = self.mania.column_widths[i]
-            sx = int(round(self.origin_x + cur_lx * self.scale))
-            sw = max(2, int(round(cw * self.scale)))
-            self.col_x.append(sx)
-            self.col_w.append(sw)
-            cur_lx += cw
-            if i < self.keys - 1:
-                cur_lx += self.mania.column_spacing[i]
-        self.stage_left_x = self.col_x[0]
-        self.stage_right_x = self.col_x[-1] + self.col_w[-1]
-        self.stage_width = self.stage_right_x - self.stage_left_x
-        self.stage_center_x = (self.stage_left_x + self.stage_right_x) // 2
-
-        hit_ly = (480.0 - self.mania.hit_position) if self.upside_down else self.mania.hit_position
-        self.hit_y = int(round(hit_ly * self.scale))
-        light_ly = (480.0 - self.mania.light_position) if self.upside_down else self.mania.light_position
-        self.light_y = int(round(light_ly * self.scale))
-        self.score_y = int(round(self.mania.score_position * self.scale))
-        self.combo_y = int(round(self.mania.combo_position * self.scale))
+        self._layout_stage()
 
         # Precompute object scroll positions & barlines
         self.obj_start_pos: List[float] = [self.scroll.pos_at(o.time) for o in sim.effective_objects]
         self.obj_end_pos: List[float] = [self.scroll.pos_at(o.end_time) for o in sim.effective_objects]
+        self.obj_max_end_pos = [self.scroll.pos_at(t) for t in sim.obj_prefix_max_end]
         self.barline_times: List[float] = list(beatmap.barlines)
         self.barline_pos: List[float] = [self.scroll.pos_at(t) for t in self.barline_times]
 
         # Precompute key press interval & hit marker positions on the beatmap scroll timeline
         self.iv_start_pos: List[float] = [self.scroll.pos_at(iv.start_time) for iv in sim.key_intervals]
+        self.iv_max_end_pos = [self.scroll.pos_at(t) for t in sim.key_interval_prefix_max_end]
         self.iv_end_pos: List[float] = [self.scroll.pos_at(iv.end_time) for iv in sim.key_intervals]
         onlane_markers: List[Tuple[float, float, int, str]] = []
         for ev in sim.hit_events:
@@ -256,7 +257,7 @@ class NativeManiaRenderer:
             onlane_markers.append((t_m, self.scroll.pos_at(t_m), ev.column, ev.judgement))
         onlane_markers.sort(key=lambda m: m[0])
         self._onlane_markers: List[Tuple[float, float, int, str]] = onlane_markers
-        self._onlane_marker_times: List[float] = [m[0] for m in onlane_markers]
+        self._onlane_marker_positions: List[float] = [m[1] for m in onlane_markers]
 
         # Precompute visual mod vertical attenuation ramps (vectorized)
         self._hd_ramp, self._fi_ramp, self._fl_ramp = self._build_mod_ramps()
@@ -268,15 +269,50 @@ class NativeManiaRenderer:
         self.gameplay_base = self._build_gameplay_base(self.bg_frame)
         self.result_base = self._build_result_screen_canvas()
 
+    def _layout_stage(self) -> None:
+        # ColumnStart is measured from the display edge in 480-high units.
+        # Only the HUD uses the centred 640x480 origin. Reserve ColumnRight
+        # and compress overflowing layouts horizontally as stable does.
+        self.col_x: List[int] = []
+        self.col_w: List[int] = []
+        logical_width = math.ceil(self.W / self.scale)
+        start = min(self.mania.column_start, logical_width - self.mania.column_right)
+        right = min(self.mania.column_right, logical_width - self.mania.column_start)
+        span = sum(self.mania.column_widths[:self.keys]) + sum(self.mania.column_spacing[:self.keys - 1])
+        fit = min(1.0, (logical_width - start - right) / max(1, span))
+        cur_lx = start
+        for i in range(self.keys):
+            cw = self.mania.column_widths[i]
+            sx = round(cur_lx * self.scale)
+            cur_lx += cw * fit
+            sw = max(1, round(cur_lx * self.scale) - sx)
+            self.col_x.append(sx)
+            self.col_w.append(sw)
+            if i < self.keys - 1:
+                cur_lx += self.mania.column_spacing[i] * fit
+        self.stage_left_x = self.col_x[0]
+        self.stage_right_x = self.col_x[-1] + self.col_w[-1]
+        self.stage_width = self.stage_right_x - self.stage_left_x
+        self.stage_center_x = (self.stage_left_x + self.stage_right_x) // 2
+
+        def screen_y(position: float) -> int:
+            return round((480 - position if self.upside_down else position) * self.scale)
+
+        self.hit_y = screen_y(self.mania.hit_position)
+        self.light_y = screen_y(self.mania.light_position)
+        self.score_y = screen_y(self.mania.score_position)
+        self.combo_y = screen_y(self.mania.combo_position)
+
     def _build_mod_ramps(self) -> Tuple[Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray]]:
-        if self.hit_y <= 1:
+        travel = self.H - self.hit_y if self.upside_down else self.hit_y
+        if travel <= 1:
             return None, None, None
-        cover_h = max(1, int(round(self.hit_y * 0.42)))
+        cover_h = max(1, int(round(travel * 0.42)))
         grad_h = max(10.0, 48.0 * self.scale)
 
         # HD: bottom ~42% above hit_y fades to 0
-        hd_y0 = max(0, self.hit_y - cover_h)
-        ys_hd = np.arange(hd_y0, self.hit_y, dtype=np.float32)
+        hd_y0 = max(0, travel - cover_h)
+        ys_hd = np.arange(hd_y0, travel, dtype=np.float32)
         hd_ramp = np.clip(1.0 - (ys_hd - hd_y0) / grad_h, 0.0, 1.0)[:, None, None]
 
         # FI: top ~42% fades from 0
@@ -284,9 +320,9 @@ class NativeManiaRenderer:
         fi_ramp = np.clip(1.0 - (cover_h - ys_fi) / grad_h, 0.0, 1.0)[:, None, None]
 
         # FL: narrow slit around mid
-        mid = self.hit_y // 2
+        mid = travel // 2
         slit = 70.0 * self.scale
-        ys_fl = np.arange(0, self.hit_y, dtype=np.float32)
+        ys_fl = np.arange(0, travel, dtype=np.float32)
         dist = np.abs(ys_fl - mid)
         fl_ramp = np.clip(1.0 - np.maximum(0.0, dist - slit) / max(10.0, 40.0 * self.scale), 0.0, 1.0)[:, None, None]
         return hd_ramp, fi_ramp, fl_ramp
@@ -575,8 +611,8 @@ class NativeManiaRenderer:
         if self.mania.barline_height > 0.01 and self.barline_times:
             br, bg_c, bb, ba = self.mania.colour_barline
             bh = max(1, int(round(self.mania.barline_height * self.scale)))
-            b_lo = bisect.bisect_left(self.barline_times, time_ms - 1000.0)
-            b_hi = bisect.bisect_right(self.barline_times, time_ms + 9000.0)
+            b_lo = bisect.bisect_left(self.barline_pos, cur_pos - 20)
+            b_hi = bisect.bisect_right(self.barline_pos, cur_pos + 500)
             for bpos in self.barline_pos[b_lo:b_hi]:
                 by = self._note_screen_y(bpos, cur_pos)
                 if -20 <= by <= self.H + 20:
@@ -634,12 +670,12 @@ class NativeManiaRenderer:
         margin = int(round(120 * self.scale))
         objs = self.sim.effective_objects
         obj_states = self.sim.object_states
-        o_lo = bisect.bisect_left(self.sim.obj_prefix_max_end, time_ms - 800.0) if self.sim.obj_prefix_max_end else 0
-        o_hi = bisect.bisect_right(self.sim.obj_times, time_ms + 8000.0) if self.sim.obj_times else len(objs)
+        o_lo = bisect.bisect_left(self.obj_max_end_pos, cur_pos - 600) if self.sim.obj_prefix_max_end else 0
+        o_hi = bisect.bisect_right(self.obj_start_pos, cur_pos + 600) if self.sim.obj_times else len(objs)
 
         for idx in range(o_lo, o_hi):
             obj = objs[idx]
-            if obj.end_time < time_ms - 800.0:
+            if self.obj_end_pos[idx] < cur_pos - 600:
                 continue
 
             st = obj_states.get(obj.index)
@@ -814,15 +850,17 @@ class NativeManiaRenderer:
         press_color = tuple(round(c * 0.7) for c in (cb, cg, cr))
         release_color = tuple((c + 255) // 2 for c in (cb, cg, cr))
 
-        past_ms = 2000.0
-        future_ms = 8000.0
+        # Search by distance, since a low inherited SV can keep notes visible
+        # for much longer than a fixed time window.
+        lower = cur_pos - 500
+        upper = cur_pos + 500
 
         if self.sim.key_intervals:
-            lo = bisect.bisect_left(self.sim.key_interval_prefix_max_end, time_ms - past_ms)
-            hi = bisect.bisect_right(self.sim.key_interval_starts, time_ms + future_ms)
+            lo = bisect.bisect_left(self.iv_max_end_pos, lower)
+            hi = bisect.bisect_right(self.iv_start_pos, upper)
             for idx in range(lo, hi):
                 iv = self.sim.key_intervals[idx]
-                if iv.end_time < time_ms - past_ms:
+                if self.iv_end_pos[idx] < lower:
                     continue
                 col = iv.column
                 if col < 0 or col >= self.keys:
@@ -870,7 +908,7 @@ class NativeManiaRenderer:
                         top = yt if y == raw_top else max(yt, yb - size)
                         _fill_rect_alpha(frame, x1, top, x2, min(top + size, yb), color, min(1.0, opacity + 0.30))
 
-        if show_markers and self._onlane_marker_times:
+        if show_markers and self._onlane_marker_positions:
             j_colors = {
                 "300g": (255, 240, 120),
                 "300": (60, 215, 255),
@@ -879,8 +917,8 @@ class NativeManiaRenderer:
                 "50": (210, 110, 235),
                 "miss": (70, 70, 255),
             }
-            lo_m = bisect.bisect_left(self._onlane_marker_times, time_ms - past_ms)
-            hi_m = bisect.bisect_right(self._onlane_marker_times, time_ms + future_ms)
+            lo_m = bisect.bisect_left(self._onlane_marker_positions, lower)
+            hi_m = bisect.bisect_right(self._onlane_marker_positions, upper)
             mh = max(2, int(round(2.0 * self.scale)))
             half_top = mh // 2
             half_bot = max(1, mh - half_top)
@@ -904,15 +942,18 @@ class NativeManiaRenderer:
                         )
 
     def _apply_visual_mods(self, frame: np.ndarray, has_hd: bool, has_fi: bool, has_fl: bool) -> None:
+        travel = self.H - self.hit_y if self.upside_down else self.hit_y
+        if self.upside_down:
+            frame = frame[::-1]
         x1, x2 = self.stage_left_x, self.stage_right_x
         if has_hd and self._hd_ramp is not None:
-            y0 = self.hit_y - self._hd_ramp.shape[0]
-            frame[y0 : self.hit_y, x1:x2] = (frame[y0 : self.hit_y, x1:x2].astype(np.float32) * self._hd_ramp).astype(np.uint8)
+            y0 = travel - self._hd_ramp.shape[0]
+            frame[y0 : travel, x1:x2] = (frame[y0 : travel, x1:x2].astype(np.float32) * self._hd_ramp).astype(np.uint8)
         if has_fi and self._fi_ramp is not None:
             ch = self._fi_ramp.shape[0]
             frame[0:ch, x1:x2] = (frame[0:ch, x1:x2].astype(np.float32) * self._fi_ramp).astype(np.uint8)
         if has_fl and self._fl_ramp is not None:
-            frame[0 : self.hit_y, x1:x2] = (frame[0 : self.hit_y, x1:x2].astype(np.float32) * self._fl_ramp).astype(np.uint8)
+            frame[0 : travel, x1:x2] = (frame[0 : travel, x1:x2].astype(np.float32) * self._fl_ramp).astype(np.uint8)
 
     def _render_native_hud(self, frame: np.ndarray, time_ms: float, state: Dict[str, Any]) -> None:
         # 1. Combo (quantized pop scale for lock-free cache hits!)
