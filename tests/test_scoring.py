@@ -22,6 +22,16 @@ def simulate(mods, objects, edges):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_v1_drop_splits_ticks_between_judgements(self):
+        chart = [HitObject(0, 0, 100, 1000, True)]
+        result = simulate(0, chart, [(100, 1), (340, 0), (360, 1), (990, 0)])
+        self.assertEqual(result.state_at(339)["combo"], 2)
+        self.assertEqual(result.state_at(340)["combo"], 0)
+        self.assertEqual(result.state_at(461)["combo"], 1)
+        self.assertEqual(result.combo_segments, [2, 7])
+        self.assertEqual(len(result.hit_events), 1)
+        self.assertEqual(result.final_max_combo, 7)
+
     def test_windows(self):
         self.assertEqual(compute_hit_windows(7, V2).w_max, 17)
         self.assertEqual(compute_hit_windows(5, V2).w_max, 19)

@@ -220,6 +220,7 @@ class SimulationResult:
     final_ur: float
     hold_drops: List[Tuple[float, int]] = field(default_factory=list)
     combo_resets: List[float] = field(default_factory=list)
+    peak_at_reset: List[int] = field(default_factory=list)
     combo_ticks: List[float] = field(default_factory=list)
     combo_segments: List[int] = field(default_factory=list)
     combo_score: Optional[int] = None
@@ -331,13 +332,16 @@ class SimulationResult:
             pp_fc = ev.pp_fc
             last_ev = ev
 
+        since = last_ev.time if last_ev else -math.inf
         if self.combo_resets:
             drop = bisect.bisect_right(self.combo_resets, time_ms) - 1
             if drop >= 0 and (not last_ev or self.combo_resets[drop] > last_ev.time):
                 combo = 0
+                since = self.combo_resets[drop]
+                max_combo = max(max_combo, self.peak_at_reset[drop])
 
         if self.combo_ticks:
-            before = bisect.bisect_right(self.combo_ticks, last_ev.time) if last_ev else 0
+            before = bisect.bisect_right(self.combo_ticks, since)
             combo += bisect.bisect_right(self.combo_ticks, time_ms) - before
             max_combo = max(max_combo, combo)
 
@@ -519,6 +523,73 @@ def _extract_key_edges(replay: ReplayData, key_count: int) -> Tuple[List[List[Tu
     return edges, intervals, times, masks
 
 
+def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks):
+    """V1 has one combined result and independent 100 ms hold ticks."""
+    start, end = obj.time, obj.end_time
+    when = end + windows.w_100
+    opening = end - windows.w_50
+    press = release = None
+    check = start + windows.w_50
+    first = cursor
+    while first < len(edges) and not edges[first][1]:
+        check = max(check, edges[first][0])
+        first += 1
+    if first == len(edges) or edges[first][0] > check:
+        if check >= opening:
+            when = min(when, check)
+        else:
+            state.dropped_early = True
+            drops.append((check, obj.column))
+    while cursor < len(edges):
+        t, down = edges[cursor]
+        if t >= when:
+            break
+        cursor += 1
+        if down:
+            if state.head_hit_time is None:
+                state.head_hit_time = t
+            press = t
+            release = None
+        elif press is not None and release is None:
+            release = t
+            tick = press + 100
+            while max(start, tick) < release and tick <= end:
+                ticks.append(max(start, tick))
+                tick += 100
+            if t >= opening:
+                when = t
+                break
+            drops.append((t, obj.column))
+            state.dropped_early = True
+            regrab = edges[cursor][0] if cursor < len(edges) else math.inf
+            until = min(start + windows.w_50 + 1, regrab - 1, opening)
+            if until > t:
+                gaps.append((t, until, obj.column))
+            if opening <= start + windows.w_50 + 1 and opening < regrab:
+                when = opening
+                break
+    if press is not None and release is None:
+        tick = press + 100
+        while tick <= end:
+            ticks.append(max(start, tick))
+            tick += 100
+        when = end + windows.w_50
+        release = when
+    state.tail_end_time = when
+    state.head_missed = press is None
+    if release is None or release < opening:
+        grade = JUDGEMENT_MISS
+    else:
+        head_error = press - start if press >= start - windows.w_50 else end - start - 1
+        grade = _combine_ln_judgement(head_error, release - end, windows)
+        if state.dropped_early and grade in (JUDGEMENT_MAX, JUDGEMENT_300):
+            grade = JUDGEMENT_200
+    state.final_judgement = grade
+    return cursor, HitEvent(time=when, object_index=obj.index, object_time=end, column=obj.column,
+                            offset_ms=(release if release is not None else when) - end,
+                            judgement=grade, is_hold_tail=True)
+
+
 def _v2_tail(
     obj: HitObject, state: ObjectRuntimeState, windows: HitWindows,
     edges: List[Tuple[float, bool]], cursor: int, next_time: float,
@@ -632,6 +703,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     raw_events: List[HitEvent] = []
     drops = []
     gaps = []
+    ticks = []
     obj_states: Dict[int, ObjectRuntimeState] = {}
 
     objects_by_col: List[List[HitObject]] = [[] for _ in range(key_count)]
@@ -647,13 +719,22 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
         edge_idx = 0
         n_edges = len(col_edges)
 
+        blocked_until = -math.inf
         for position, obj in enumerate(col_objs):
             st = ObjectRuntimeState(object_index=obj.index)
             obj_states[obj.index] = st
 
             # Advance edge pointer past presses that are too early (< obj.time - w_miss)
-            while edge_idx < n_edges and col_edges[edge_idx][0] < obj.time - windows.w_miss:
+            while edge_idx < n_edges and col_edges[edge_idx][0] < max(blocked_until, obj.time - windows.w_miss):
                 edge_idx += 1
+
+            if not is_v2:
+                if obj.is_hold:
+                    edge_idx, tail = _v1_hold(obj, st, windows, col_edges, edge_idx, drops, gaps, ticks)
+                    raw_events.append(tail)
+                    blocked_until = obj.time
+                    continue
+                blocked_until = obj.time
 
             # Expire before processing the boundary frame. A V2 press at the
             # next same-column note already belongs to that note.
@@ -721,66 +802,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     raw_events.append(tail)
                     continue
 
-                # Hold note (LN): find matching release edge after hit_press_time
-                rel_time: Optional[float] = None
-                scan_rel = edge_idx
-                while scan_rel < n_edges:
-                    t_ev, is_down = col_edges[scan_rel]
-                    if not is_down:
-                        rel_time = t_ev
-                        break
-                    scan_rel += 1
-
-                if rel_time is None:
-                    # Held forever past end
-                    rel_time = obj.end_time + windows.w_50 * 1.5
-
-                release_limit = windows.w_50 * 1.5
-
-                tail_err = rel_time - obj.end_time
-                if rel_time < obj.end_time - release_limit:
-                    # Released too early (dropped LN)
-                    st.tail_end_time = rel_time
-                    st.dropped_early = True
-                    st.final_judgement = JUDGEMENT_50
-                    raw_events.append(HitEvent(
-                        time=rel_time,
-                        object_index=obj.index,
-                        object_time=obj.end_time,
-                        column=col,
-                        offset_ms=tail_err,
-                        judgement=st.final_judgement,
-                        is_hold_tail=True,
-                    ))
-                elif rel_time > obj.end_time + release_limit:
-                    # Held too late -> 50 or Miss
-                    st.tail_end_time = obj.end_time + release_limit
-                    j_late = JUDGEMENT_50 if abs(head_err) <= windows.w_50 else JUDGEMENT_MISS
-                    st.final_judgement = j_late
-                    raw_events.append(HitEvent(
-                        time=obj.end_time + release_limit,
-                        object_index=obj.index,
-                        object_time=obj.end_time,
-                        column=col,
-                        offset_ms=release_limit,
-                        judgement=j_late,
-                        is_hold_tail=True,
-                    ))
-                else:
-                    st.tail_end_time = rel_time
-                    jt = _combine_ln_judgement(head_err, tail_err, windows)
-                    st.final_judgement = jt
-                    raw_events.append(HitEvent(
-                        time=rel_time,
-                        object_index=obj.index,
-                        object_time=obj.end_time,
-                        column=col,
-                        offset_ms=tail_err,
-                        judgement=jt,
-                        is_hold_tail=True,
-                    ))
-
-    raw_events.sort(key=lambda e: (e.time, e.object_index) if is_v2 else (e.time, e.column, e.object_index))
+    raw_events.sort(key=lambda e: (e.time, e.object_index))
 
     # Score, accuracy, combo, HP, UR accumulation
     total_judgements = max(1, len(raw_events))
@@ -794,27 +816,19 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     # During an early gap stable keeps breaking combo until the head window
     # closes. Only resets after an intervening hit can change the timeline.
     if gaps:
-        times = [ev.time for ev in raw_events]
+        times = sorted([ev.time for ev in raw_events] + ticks)
         for start, end, col in gaps:
             for j in range(bisect.bisect_left(times, start), bisect.bisect_left(times, end)):
                 resets.add(times[j] + 1)
     resets = sorted(resets)
+    peak_at_reset = []
     drop_index = 0
     weighted_hits = 0.0
     combo_points = 0.0
     if is_v2:
         mod_mult = score_multiplier_from_mods(mods & ~1)  # NF has no V2 penalty
         max_weight = _maximum_weight(total_judgements)
-    ticks = []
-    if not is_v2:
-        # Each held 100 ms adds combo without an additional judgement.
-        for obj in eff_objects:
-            st = obj_states[obj.index]
-            if obj.is_hold and st.head_hit_time is not None and st.tail_end_time is not None:
-                end = min(st.tail_end_time, obj.end_time)
-                ticks.extend(st.head_hit_time + i * 100 for i in range(
-                    1, int((end - st.head_hit_time) / 100) + 1))
-        ticks.sort()
+    ticks.sort()
     tick_index = 0
     combo = 0
     max_combo = 0
@@ -851,18 +865,24 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     hp_drain = beatmap.hp_drain_rate
 
     for idx_ev, ev in enumerate(raw_events):
-        while tick_index < len(ticks) and ticks[tick_index] <= ev.time:
-            tick_index += 1
-            combo += 1
-            max_combo = max(max_combo, combo)
         while drop_index < len(resets) and resets[drop_index] <= ev.time:
+            stop = bisect.bisect_right(ticks, resets[drop_index], tick_index)
+            combo += stop - tick_index
+            tick_index = stop
+            max_combo = max(max_combo, combo)
+            peak_at_reset.append(max_combo)
             if combo:
                 segments.append(combo)
             combo = 0
             drop_index += 1
+        if tick_index < len(ticks):
+            stop = bisect.bisect_right(ticks, ev.time, tick_index)
+            combo += stop - tick_index
+            tick_index = stop
+            max_combo = max(max_combo, combo)
         j = ev.judgement
-        ev.combo_break = j == JUDGEMENT_MISS or (
-            not is_v2 and ev.is_hold_tail and j == JUDGEMENT_50 and obj_states[ev.object_index].dropped_early)
+        previous_combo = combo
+        ev.combo_break = j == JUDGEMENT_MISS
         if ev.combo_break:
             if combo:
                 segments.append(combo)
@@ -912,6 +932,8 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             hv = SCOREV1_HIT_VALUE[j]
             hbv = SCOREV1_HIT_BONUS_VALUE[j]
             bonus = max(0.0, min(100.0, bonus + SCOREV1_HIT_BONUS[j]))
+            if previous_combo and previous_combo % 384 == 0:
+                bonus = 100.0
             base_part = (max_score * mod_mult * 0.5 / total_judgements) * (hv / 320.0)
             bonus_part = (max_score * mod_mult * 0.5 / total_judgements) * (hbv * math.sqrt(bonus) / 320.0)
             score_acc += base_part + bonus_part
@@ -1047,6 +1069,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
         final_accuracy=final_acc,
         final_max_combo=final_max_combo,
         final_counts=final_counts,
+        peak_at_reset=peak_at_reset,
         combo_ticks=ticks,
         hold_drops=drops,
         combo_resets=resets,
