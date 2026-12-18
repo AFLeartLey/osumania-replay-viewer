@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from om_renderer import simulator
 from om_renderer.beatmap import parse_beatmap
 from om_renderer.replay import parse_replay
+from tests.mania_score_reference import compare_v2
 
 
 V2 = 1 << 29
@@ -54,7 +55,7 @@ def candidates(result, delta, limit):
 
 
 def check(task):
-    path, row, map_path, limit = task
+    path, row, map_path, limit, compare = task
     simulator.rosu = None  # PP is unrelated to judgement / score checks.
     record = dict(path=path, beatmap_hash=row["beatmap_hash"], mods=row["mods_text"])
     if not map_path:
@@ -79,6 +80,11 @@ def check(task):
     exact = not (any(delta.values()) or combo or score)
     record.update(hits=hits, hit_delta=delta, max_combo=replay.max_combo, combo_delta=combo,
                   score=replay.score, score_delta=score, exact=exact)
+    if compare and replay.mods & V2:
+        record["reference_delta"] = {
+            name: score - replay.score
+            for name, score in compare_v2(result.hit_events, replay.mods).items()
+        }
     if not exact and limit:
         record.update(od=chart.overall_difficulty, windows=vars(result.windows),
                       candidates=candidates(result, delta, limit))
@@ -97,6 +103,9 @@ def summarize(counts, record):
     counts["score_exact"] += record["score_delta"] == 0
     counts["all_exact"] += record["exact"]
     counts["abs_score_error"] += abs(record["score_delta"])
+    for name, difference in record.get("reference_delta", {}).items():
+        counts[name + "_exact"] += difference == 0
+        counts[name + "_abs_error"] += abs(difference)
     counts["hit_differences"] += sum(map(abs, delta.values()))
 
 
@@ -109,6 +118,8 @@ def main():
     mode.add_argument("--all-v2", action="store_true")
     mode.add_argument("--all-v1", action="store_true")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--compare-ppy", action="store_true",
+                        help="Rescore V2 events with ppy/osu mania formulas")
     parser.add_argument("--report", type=Path, help="New local JSONL file, never overwrites")
     parser.add_argument("--candidates", type=int, default=8, help="Event leads per mismatch")
     args = parser.parse_args()
@@ -130,7 +141,7 @@ def main():
             continue
         chart = data["db_beatmaps"].get(row["beatmap_hash"])
         groups[row["mods_text"]].append((path, row, chart and chart["path"],
-                                         args.candidates if args.report else 0))
+                                         args.candidates if args.report else 0, args.compare_ppy))
     print("Unclassified index entries without headers:", missing, flush=True)
     total = Counter()
     with ExitStack() as stack:
