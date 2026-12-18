@@ -426,12 +426,43 @@ class SimulationResult:
         }
 
 
-def _apply_column_mods(objects: List[HitObject], key_count: int, mods: int) -> List[HitObject]:
-    """Apply Mirror (MR) mod to hit objects (clones objects so beatmap stays immutable)."""
+def _random_columns(keys: int, seed: int) -> List[int]:
+    """Replay the seeded .NET Framework Random.Next(0, keys) draw order."""
+    modulus = 2147483647
+    state = [0] * 56
+    previous = 161803398 - min(abs(seed), modulus)
+    state[55] = previous
+    current = 1
+    for i in range(1, 55):
+        index = 21 * i % 55
+        state[index] = current
+        previous, current = current, (previous - current) % modulus
+    for _ in range(4):
+        for i in range(1, 56):
+            state[i] = (state[i] - state[1 + (i + 30) % 55]) % modulus
+
+    result = []
+    i = 0
+    while len(result) < keys:
+        i = i % 55 + 1
+        state[i] = (state[i] - state[1 + (i + 20) % 55]) % modulus
+        column = int(state[i] * (1.0 / modulus) * keys)
+        if column not in result:
+            result.append(column)
+    return result
+
+
+def _apply_column_mods(objects: List[HitObject], key_count: int, mods: int,
+                       seed: Optional[int] = None) -> List[HitObject]:
+    """Apply stable's fixed Random permutation before Mirror."""
+    columns = (_random_columns(key_count, seed) if mods & (1 << 21) and seed is not None
+               else list(range(key_count)))
     is_mirror = bool(mods & (1 << 30))
     out: List[HitObject] = []
     for o in objects:
-        col = (key_count - 1 - o.column) if is_mirror else o.column
+        col = columns[o.column]
+        if is_mirror:
+            col = key_count - 1 - col
         out.append(
             HitObject(
                 index=o.index,
@@ -565,7 +596,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     is_v2 = bool(mods & (1 << 29))
     is_autoplay = bool(mods & (1 << 11))
 
-    eff_objects = _apply_column_mods(beatmap.hit_objects, key_count, mods)
+    eff_objects = _apply_column_mods(beatmap.hit_objects, key_count, mods, replay.random_seed)
 
     # If replay has Autoplay mod or no frames, synthesize perfect frames!
     if is_autoplay or not replay.frames:

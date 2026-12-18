@@ -93,3 +93,12 @@ class ScoreTests(unittest.TestCase):
         result = simulate(V2, chart, [(500, 0), (1900, 0)])
         self.assertEqual([e.time for e in result.hit_events], [1106, 1309])
         self.assertEqual(result.final_counts["miss"], 2)
+
+    def test_seeded_random_then_mirror(self):
+        from om_renderer.simulator import _apply_column_mods
+        objects = [HitObject(i, i, 100, 100, False) for i in range(7)]
+        shuffled = _apply_column_mods(objects, 7, 1 << 21, 1234)
+        self.assertEqual([o.column for o in shuffled], [2, 6, 5, 3, 4, 0, 1])
+        mirrored = _apply_column_mods(objects, 7, (1 << 21) | (1 << 30), 1234)
+        self.assertEqual([o.column for o in mirrored], [4, 0, 1, 3, 2, 6, 5])
+        self.assertEqual([o.column for o in objects], list(range(7)))

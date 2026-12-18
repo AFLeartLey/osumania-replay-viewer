@@ -148,6 +148,7 @@ class ReplayData:
     timestamp: str
     life_bar: List[Tuple[float, float]] = field(default_factory=list)
     frames: List[ReplayFrame] = field(default_factory=list)
+    random_seed: Optional[int] = None
 
     @property
     def accuracy(self) -> float:
@@ -269,6 +270,7 @@ def parse_replay(path: str | Path, parse_frames: bool = True) -> ReplayData:
     compressed_len = int(struct.unpack_from("<i", buf, pos)[0]) if pos + 4 <= len(buf) else 0
     pos += 4
 
+    random_seed = None
     frames: List[ReplayFrame] = []
     if parse_frames and compressed_len > 0 and pos + compressed_len <= len(buf):
         raw_bytes = lzma.decompress(buf[pos : pos + compressed_len], format=lzma.FORMAT_AUTO)
@@ -285,6 +287,10 @@ def parse_replay(path: str | Path, parse_frames: bool = True) -> ReplayData:
             x_val = float(sp[1])
             y_val = float(sp[2])
             if dt == -12345 and (i == n_parts - 1 or (x_val == 0.0 and y_val == 0.0)):
+                try:
+                    random_seed = int(sp[3])
+                except ValueError:
+                    pass
                 continue
             # Always accumulate time_delta BEFORE dropping (256, -500) intro-skip sentinels!
             cur_time += float(dt)
@@ -316,6 +322,7 @@ def parse_replay(path: str | Path, parse_frames: bool = True) -> ReplayData:
         timestamp=ts_str,
         life_bar=life_bar,
         frames=frames,
+        random_seed=random_seed,
     )
 
 
