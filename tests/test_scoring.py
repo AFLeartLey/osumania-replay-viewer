@@ -56,6 +56,34 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.combo_segments, [1, 2])
         self.assertEqual(result.hit_events[-1].time, 1070)
 
+    def test_v2_idle_break_requires_an_intervening_frame(self):
+        chart = [HitObject(0, 0, 1000, 1500, True), HitObject(1, 1, 1060, 1060, False)]
+        before = [(1000, 1), (1030, 0), (1060, 2)]
+        after = [(1063, 3), (1500, 0)]
+        regrab = simulate(V2, chart, before + after)
+        self.assertEqual(regrab.combo_segments, [1, 2])
+        self.assertEqual(regrab.state_at(1062)["combo"], 1)
+        for check in (1060, 1062):
+            idle = simulate(V2, chart, before + [(check, 2)] + after)
+            self.assertEqual(idle.combo_segments, [1, 1, 1])
+            self.assertEqual(idle.state_at(check)["combo"], 0)
+            self.assertEqual(idle.final_counts, regrab.final_counts)
+
+    def test_v2_idle_reset_cannot_affect_chord_after_head_window(self):
+        chart = [HitObject(0, 1, 990, 1120, True), HitObject(1, 2, 995, 1140, True),
+                 HitObject(2, 0, 1000, 1500, True)]
+        result = simulate(V2, chart, [(1000, 7), (1100, 6), (1120, 4), (1140, 0),
+                                      (1150, 1), (1500, 0)])
+        self.assertEqual(result.state_at(1140)["combo"], 1)
+        self.assertEqual(result.hit_events[-1].combo, 2)
+
+    def test_v2_expiry_on_next_recorded_update(self):
+        chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 1, 1100, 1100, False)]
+        result = simulate(V2, chart, [(1104, 0), (1108, 2)])
+        self.assertEqual([e.time for e in result.hit_events], [1108, 1108])
+        self.assertEqual(result.state_at(1106)["combo"], 0)
+        self.assertEqual(result.hit_events[-1].combo, 1)
+
     def test_v1_drop_splits_ticks_between_judgements(self):
         chart = [HitObject(0, 0, 100, 1000, True)]
         result = simulate(0, chart, [(100, 1), (340, 0), (360, 1), (990, 0)])

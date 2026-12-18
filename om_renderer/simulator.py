@@ -525,6 +525,14 @@ def _extract_key_edges(replay: ReplayData, key_count: int) -> Tuple[List[List[Tu
     return edges, intervals, times, masks
 
 
+def _frame_at_or_after(times, target, max_gap):
+    """Use the recorded update for an automatic judgement in continuous play."""
+    idx = bisect.bisect_left(times, target)
+    if 0 < idx < len(times) and times[idx] - times[idx - 1] <= max_gap:
+        return times[idx]
+    return target
+
+
 def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks, later_edges):
     """V1 has one combined result and independent 100 ms hold ticks."""
     start, end = obj.time, obj.end_time
@@ -597,7 +605,7 @@ def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks, later_edges
 def _v2_tail(
     obj: HitObject, state: ObjectRuntimeState, windows: HitWindows,
     edges: List[Tuple[float, bool]], cursor: int, next_time: float,
-    drops: List[Tuple[float, int, int]], gaps: List[Tuple[float, float, int, int]],
+    drops: List[Tuple[float, int, int]], gaps: List[Tuple[float, float, int, int, float]],
 ) -> Tuple[int, HitEvent]:
     """Resolve the end of a hold independently of its head and any combo drops."""
     end = obj.end_time
@@ -645,7 +653,7 @@ def _v2_tail(
                 regrab = edges[cursor][0] if cursor < len(edges) else math.inf
                 until = min(obj.time + windows.w_50 + 1, regrab - 1, opening - 1)
                 if until > t:
-                    gaps.append((t, until, obj.column, obj.index))
+                    gaps.append((t, until, obj.column, obj.index, min(regrab, opening)))
                 if opening <= obj.time + windows.w_50 + 1 and opening < regrab:
                     when = opening
                     break
@@ -827,6 +835,25 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     raw_events.append(tail)
                     continue
 
+    if is_v2:
+        # Expiry and idle tail judgements run on an update, before input
+        # for that object. Keep nominal timing across gaps in the replay
+        # (intro skips, incomplete plays or sparse synthetic test frames).
+        max_gap = math.ceil(2 * 1000 / 60 * clock_rate)
+        for ev in raw_events:
+            if ev.is_hold_tail:
+                automatic = (ev.time >= ev.object_time + 1.5 * windows.w_100
+                             or ev.time != ev.object_time + ev.offset_ms)
+            else:
+                automatic = obj_states[ev.object_index].head_missed
+            if not automatic:
+                continue
+            ev.time = _frame_at_or_after(kf_times, ev.time, max_gap)
+            if not ev.is_hold_tail:
+                ev.offset_ms = ev.time - ev.object_time
+            else:
+                obj_states[ev.object_index].tail_end_time = ev.time
+
     def event_order(e):
         rank = later_edges.get((e.time, e.column, e.is_hold_tail), 0)
         return e.time, rank, e.object_index
@@ -849,14 +876,24 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
         event_keys = [event_order(ev) for ev in raw_events]
         reset_keys = {(t, later_edges.get((t, col, True), 0), index)
                       for t, col, index in drops}
-        for start, end, col, index in gaps:
+        for start, end, col, index, stop in gaps:
             first = bisect.bisect_left(event_keys, (start, later_edges.get((start, col, True), 0)))
             last = bisect.bisect_left(event_keys, (end + 1,))
             for j in range(first, last):
                 t, frame, _ = event_keys[j]
                 reset_keys.add((t, frame, index))
-                if t < end:
-                    reset_keys.add((t + 1, 0, index))
+                if t >= end:
+                    continue
+                # An idle hold is checked again on the following replay
+                # frame. That frame may share the timestamp of this hit,
+                # or already contain a re-grab / enter the tail window.
+                current = frame or bisect.bisect_left(kf_times, t)
+                following = current + 1 if current < len(kf_times) and kf_times[current] == t else current
+                if following < len(kf_times) and kf_times[following] < stop:
+                    # The idle state expires at the end of the head
+                    # window. Never carry its reset into a later chord.
+                    update = min(end, kf_times[following])
+                    reset_keys.add((update, following if update == t else 0, index))
         for key in reset_keys:
             t = key[0]
             pos = bisect.bisect_left(event_keys, key)
