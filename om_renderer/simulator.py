@@ -534,14 +534,16 @@ def _frame_at_or_after(times, target, max_gap):
 
 
 def _append_hold_ticks(ticks, times, max_gap, press, start, last_held):
-    # Tick deadlines stay on the original press grid. A delayed update
-    # cannot score a tick after the tail or after key-up.
+    # The next recorded update must still be inside the hold. Keep the
+    # press-relative tick time for ordering against intervening drops:
+    # re-grabbing another lane on that update must not move the tick
+    # from the broken combo into the new one.
     tick = press + 100
     while tick <= last_held:
         update = _frame_at_or_after(times, max(start, tick), max_gap)
         if update > last_held:
             break
-        ticks.append(update)
+        ticks.append(max(start, tick))
         tick += 100
 
 
@@ -562,7 +564,7 @@ def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks,
             when = min(when, check)
         else:
             state.dropped_early = True
-            drops.append((check, obj.column))
+            drops.append((_frame_at_or_after(kf_times, check, max_gap), obj.column, obj.index))
     while cursor < len(edges):
         t, down = edges[cursor]
         if t >= when:
@@ -581,12 +583,12 @@ def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks,
             if t >= opening:
                 when = t
                 break
-            drops.append((t, obj.column))
+            drops.append((t, obj.column, obj.index))
             state.dropped_early = True
             regrab = edges[cursor][0] if cursor < len(edges) else math.inf
-            until = min(start + windows.w_50 + 1, regrab - 1, opening)
+            until = min(start + windows.w_50 + 1, regrab - 1, opening - 1)
             if until > t:
-                gaps.append((t, until, obj.column))
+                gaps.append((t, until, obj.column, obj.index, min(regrab, opening)))
             if opening <= start + windows.w_50 + 1 and opening < regrab:
                 when = opening
                 break
@@ -847,23 +849,24 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     raw_events.append(tail)
                     continue
 
-    if is_v2:
-        # Expiry and idle tail judgements run on an update, before input
-        # for that object. Keep nominal timing across gaps in the replay
-        # (intro skips, incomplete plays or sparse synthetic test frames).
-        for ev in raw_events:
-            if ev.is_hold_tail:
-                automatic = (ev.time >= ev.object_time + 1.5 * windows.w_100
-                             or ev.time != ev.object_time + ev.offset_ms)
-            else:
-                automatic = obj_states[ev.object_index].head_missed
-            if not automatic:
-                continue
-            ev.time = _frame_at_or_after(kf_times, ev.time, max_gap)
-            if not ev.is_hold_tail:
-                ev.offset_ms = ev.time - ev.object_time
-            else:
-                obj_states[ev.object_index].tail_end_time = ev.time
+    # Expiry and idle tail judgements run on an update, before input
+    # for that object. Keep nominal timing across gaps in the replay
+    # (intro skips, incomplete plays or sparse synthetic test frames).
+    for ev in raw_events:
+        if ev.is_hold_tail and not is_v2:
+            automatic = ev.judgement == JUDGEMENT_MISS
+        elif ev.is_hold_tail:
+            automatic = (ev.time >= ev.object_time + 1.5 * windows.w_100
+                         or ev.time != ev.object_time + ev.offset_ms)
+        else:
+            automatic = obj_states[ev.object_index].head_missed
+        if not automatic:
+            continue
+        ev.time = _frame_at_or_after(kf_times, ev.time, max_gap)
+        if not ev.is_hold_tail:
+            ev.offset_ms = ev.time - ev.object_time
+        else:
+            obj_states[ev.object_index].tail_end_time = ev.time
 
     def event_order(e):
         rank = later_edges.get((e.time, e.column, e.is_hold_tail), 0)
@@ -881,7 +884,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     drops.sort()
     reset_after = set()
     resets = set()
-    if is_v2 and drops:
+    if drops:
         # A release and an unrelated hit may share a frame. Apply the drop
         # between objects in stable traversal order, not before every hit.
         event_keys = [event_order(ev) for ev in raw_events]
@@ -913,12 +916,11 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             else:
                 resets.add(t)
         drops = [(t, col) for t, col, index in drops]
-    else:
-        resets.update(t for t, _ in drops)
     # While a dropped hold remains idle, only intervening hits can
     # change the combo. The release window itself ends this idle period.
-    if not is_v2 and gaps:
-        times = sorted([ev.time for ev in raw_events] + ticks)
+    ticks.sort()
+    if ticks and gaps:
+        times = ticks
         for start, end, *_ in gaps:
             for j in range(bisect.bisect_left(times, start), bisect.bisect_left(times, end)):
                 resets.add(times[j] + 1)
@@ -930,7 +932,6 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     if is_v2:
         mod_mult = score_multiplier_from_mods(mods & ~1)  # NF has no V2 penalty
         max_weight = _maximum_weight(total_judgements)
-    ticks.sort()
     tick_index = 0
     combo = 0
     max_combo = 0

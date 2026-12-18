@@ -38,14 +38,21 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(late.combo_ticks, [1100, 1200])
         self.assertEqual(late.final_max_combo, 3)
 
-    def test_v1_tick_uses_update_frame_without_drifting(self):
+    def test_v1_tick_requires_update_before_tail_and_keeps_press_grid(self):
         chart = [HitObject(0, 0, 1000, 1300, True)]
         result = simulate(0, chart, [(1000, 1), (1098, 1), (1104, 1),
                                      (1196, 1), (1200, 1), (1299, 1), (1301, 0)])
-        self.assertEqual(result.combo_ticks, [1104, 1200])
-        self.assertEqual(result.state_at(1101)["combo"], 0)
+        self.assertEqual(result.combo_ticks, [1100, 1200])
+        self.assertEqual(result.state_at(1101)["combo"], 1)
         self.assertEqual(result.state_at(1200)["combo"], 2)
         self.assertEqual(result.final_max_combo, 3)
+
+    def test_v1_tick_precedes_regrab_in_other_lane(self):
+        chart = [HitObject(0, 0, 1000, 1300, True), HitObject(1, 1, 1010, 1400, True)]
+        result = simulate(0, chart, [(1000, 1), (1010, 3), (1070, 1),
+                                     (1095, 1), (1105, 3), (1300, 2), (1400, 0)])
+        self.assertEqual(result.state_at(1105)["combo"], 0)
+        self.assertEqual(result.combo_segments[0], 1)
 
     def test_chord_order_and_same_frame_break(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -86,12 +93,19 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.state_at(1140)["combo"], 1)
         self.assertEqual(result.hit_events[-1].combo, 2)
 
-    def test_v2_expiry_on_next_recorded_update(self):
+    def test_expiry_on_next_recorded_update(self):
         chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 1, 1100, 1100, False)]
-        result = simulate(V2, chart, [(1104, 0), (1108, 2)])
-        self.assertEqual([e.time for e in result.hit_events], [1108, 1108])
-        self.assertEqual(result.state_at(1106)["combo"], 0)
-        self.assertEqual(result.hit_events[-1].combo, 1)
+        for mods in (0, V2):
+            result = simulate(mods, chart, [(1104, 0), (1108, 2)])
+            self.assertEqual([e.time for e in result.hit_events], [1108, 1108])
+            self.assertEqual(result.state_at(1106)["hit_event_index"], -1)
+            self.assertEqual(result.hit_events[-1].combo, 1)
+
+    def test_v1_same_frame_release_occurs_after_earlier_note(self):
+        chart = [HitObject(0, 1, 1040, 1040, False), HitObject(1, 0, 1050, 1500, True)]
+        result = simulate(0, chart, [(1000, 1), (1040, 2), (1100, 3), (1500, 0)])
+        self.assertEqual(result.hit_events[0].combo_at_judgement, 1)
+        self.assertEqual(result.state_at(1040)["combo"], 0)
 
     def test_v1_drop_splits_ticks_between_judgements(self):
         chart = [HitObject(0, 0, 100, 1000, True)]
