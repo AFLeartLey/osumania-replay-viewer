@@ -634,15 +634,16 @@ def _v2_tail(
         # A missed head cannot acquire the key held over from a previous note.
         # Its idle check is delayed until that key is released.
         check = head_expiry if head_expiry is not None else obj.time + windows.w_100
-        while cursor < len(edges) and edges[cursor][0] < check:
-            cursor += 1
-        if cursor < len(edges) and not edges[cursor][1]:
-            # Observe the physical key-up without claiming it. If this tail
-            # expires first, the next missed hold still needs that edge.
-            check = edges[cursor][0]
+        # A later object can own a press before this head expires. Inspect
+        # the physical key state without consuming that object's edges.
+        look = cursor
+        while look < len(edges) and edges[look][0] < check:
+            look += 1
+        if look < len(edges) and not edges[look][1]:
+            check = edges[look][0]
         # A previous LN may already have consumed this release edge.
         # Its key-up still permits an idle check on the newly expired LN.
-        pressing = cursor < len(edges) and edges[cursor] == (check, True)
+        pressing = look < len(edges) and edges[look] == (check, True)
         if not pressing and obj.time + windows.w_50 <= check < timeout:
             if check >= opening:
                 when = check

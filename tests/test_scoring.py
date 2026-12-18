@@ -227,6 +227,14 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.object_states[1].tail_end_time, 1259)
         self.assertEqual(result.object_states[2].tail_end_time, 1290)
 
+    def test_v2_next_hold_can_start_before_previous_head_expires(self):
+        chart = [HitObject(0, 0, 1000, 1050, True), HitObject(1, 0, 1101, 1203, True)]
+        result = simulate(V2, chart, [(1105, 1), (1106, 1), (1191, 0)])
+        self.assertEqual([(e.object_index, e.time, e.judgement) for e in result.hit_events], [
+            (1, 1105, "300g"), (0, 1106, "miss"),
+            (0, 1191, "miss"), (1, 1191, "300g"),
+        ])
+
     def test_v2_stall_crosses_both_head_windows(self):
         chart = [HitObject(0, 0, 1000, 1200, True)]
         frames = [(1070, 0), (1086, 0), (1140, 0), (1147, 0), (1360, 0)]
