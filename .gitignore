@@ -31,6 +31,9 @@ Thumbs.db
 desktop.ini
 *.log
 *.tmp
+osu_for_reference/
+guide.md
+prd.md
 progress.md
 dist/
 build/
