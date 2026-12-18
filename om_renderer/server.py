@@ -17,7 +17,7 @@ from flask_sock import Sock
 
 from .analyser import analyse_beatmap
 from .beatmap import Beatmap, parse_beatmap
-from .config import BASE_DIR, DATA_DIR, ConfigManager, PLUGINS_DIR, find_ffmpeg, find_fonts
+from .config import BASE_DIR, DATA_DIR, ConfigManager, PLUGINS_DIR, find_ffmpeg, find_fonts, stable_scroll_settings
 from .gpu import detect_render_devices
 from .native_renderer import NativeManiaRenderer
 from .osu_dir import OsuDirectoryIndex
@@ -469,6 +469,13 @@ def create_app(port: int = 24050, config: Optional[ConfigManager] = None) -> Fla
             "render_devices": detect_render_devices(find_ffmpeg(cfg.get("ffmpeg_path", ""))),
             "plugins": plugin_manager.list_plugins(),
         })
+
+    @app.route("/api/osu/scroll")
+    def api_stable_scroll():
+        settings = stable_scroll_settings(cfg.get("osu_dir", ""))
+        if settings is None:
+            return jsonify({"error": "在当前 osu! 目录中未找到本机用户的有效流速设置。"}), 404
+        return jsonify(settings)
 
     @app.route("/api/system/devices", methods=["GET"])
     def api_system_devices():

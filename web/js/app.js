@@ -624,6 +624,19 @@ function wireEvents() {
   };
 
   $('skinSelect').onchange = (e) => savePatch({ selected_skin: e.target.value }, true);
+  $('syncSpeed').onclick = async () => {
+    try {
+      const response = await fetch('/api/osu/scroll');
+      const settings = await response.json();
+      if (!response.ok) throw new Error(settings.error);
+      const result = await api.updateConfig(settings);
+      appConfig = result.config;
+      $('scrollSpeedRange').value = $('scrollSpeedVal').textContent = appConfig.scroll_speed;
+      $('scaleBpmToggle').checked = appConfig.scale_scroll_with_bpm;
+      if (currentSession?.loaded) preview.scheduleRefresh(Number($('previewScrubber').value), true);
+      showToast('已应用 stable 流速 ' + appConfig.scroll_speed);
+    } catch (e) { showToast(e.message); }
+  };
   $('scrollSpeedRange').oninput = (e) => { $('scrollSpeedVal').textContent = e.target.value; };
   $('scrollSpeedRange').onchange = (e) => savePatch({ scroll_speed: Number(e.target.value) }, true);
   $('scaleBpmToggle').onchange = (e) => savePatch({ scale_scroll_with_bpm: e.target.checked }, true);

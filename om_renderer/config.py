@@ -69,6 +69,27 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 }
 
 
+def stable_scroll_settings(osu_dir: str) -> Optional[Dict[str, Any]]:
+    """Read only the current Windows user's mania speed fields."""
+    user = os.environ.get("USERNAME")
+    if not osu_dir or not user or Path(user).name != user:
+        return None
+    try:
+        path = Path(osu_dir) / f"osu!.{user}.cfg"
+        fields = {}
+        for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() in {"ManiaSpeed", "ManiaSpeedBPMScale"}:
+                fields[key.strip()] = int(value)
+        speed = fields["ManiaSpeed"]
+        scale = fields["ManiaSpeedBPMScale"]
+    except (KeyError, ValueError, OSError):
+        return None
+    if 1 <= speed <= 40 and scale in (0, 1):
+        return {"scroll_speed": speed, "scale_scroll_with_bpm": bool(scale)}
+    return None
+
+
 def find_ffmpeg(configured: str = "") -> Optional[str]:
     """Locate ffmpeg executable on Windows/Unix."""
     candidates: List[str] = []
