@@ -38,6 +38,15 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(late.combo_ticks, [1100, 1200])
         self.assertEqual(late.final_max_combo, 3)
 
+    def test_v1_tick_uses_update_frame_without_drifting(self):
+        chart = [HitObject(0, 0, 1000, 1300, True)]
+        result = simulate(0, chart, [(1000, 1), (1098, 1), (1104, 1),
+                                     (1196, 1), (1200, 1), (1299, 1), (1301, 0)])
+        self.assertEqual(result.combo_ticks, [1104, 1200])
+        self.assertEqual(result.state_at(1101)["combo"], 0)
+        self.assertEqual(result.state_at(1200)["combo"], 2)
+        self.assertEqual(result.final_max_combo, 3)
+
     def test_chord_order_and_same_frame_break(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "test.osu"

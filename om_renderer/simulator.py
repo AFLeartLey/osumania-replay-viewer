@@ -533,7 +533,20 @@ def _frame_at_or_after(times, target, max_gap):
     return target
 
 
-def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks, later_edges):
+def _append_hold_ticks(ticks, times, max_gap, press, start, last_held):
+    # Tick deadlines stay on the original press grid. A delayed update
+    # cannot score a tick after the tail or after key-up.
+    tick = press + 100
+    while tick <= last_held:
+        update = _frame_at_or_after(times, max(start, tick), max_gap)
+        if update > last_held:
+            break
+        ticks.append(update)
+        tick += 100
+
+
+def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks,
+             later_edges, kf_times, max_gap):
     """V1 has one combined result and independent 100 ms hold ticks."""
     start, end = obj.time, obj.end_time
     when = end + windows.w_100
@@ -562,12 +575,9 @@ def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks, later_edges
             release = None
         elif press is not None and release is None:
             release = t
-            tick = press + 100
             # A tick can precede key-up in an earlier frame of the same ms.
             last_held = release if (release, obj.column, True) in later_edges else release - 1
-            while max(start, tick) <= last_held and tick <= end:
-                ticks.append(max(start, tick))
-                tick += 100
+            _append_hold_ticks(ticks, kf_times, max_gap, press, start, min(end, last_held))
             if t >= opening:
                 when = t
                 break
@@ -581,10 +591,7 @@ def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks, later_edges
                 when = opening
                 break
     if press is not None and release is None:
-        tick = press + 100
-        while tick <= end:
-            ticks.append(max(start, tick))
-            tick += 100
+        _append_hold_ticks(ticks, kf_times, max_gap, press, start, end)
         when = end + windows.w_50
         release = when
     state.tail_end_time = when
@@ -726,6 +733,8 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                 later_edges[kf_times[i], bit.bit_length() - 1, not (bit & kf_masks[i])] = i
                 changed ^= bit
 
+    # Allow one missing 60 Hz sample before treating the gap as sparse.
+    max_gap = math.ceil(2 * 1000 / 60 * clock_rate)
     # Match key presses/releases per column to hit objects
     raw_events: List[HitEvent] = []
     drops = []
@@ -757,7 +766,10 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
 
             if not is_v2:
                 if obj.is_hold:
-                    edge_idx, tail = _v1_hold(obj, st, windows, col_edges, edge_idx, drops, gaps, ticks, later_edges)
+                    edge_idx, tail = _v1_hold(
+                        obj, st, windows, col_edges, edge_idx, drops, gaps, ticks,
+                        later_edges, kf_times, max_gap,
+                    )
                     raw_events.append(tail)
                     blocked_until = obj.time
                     continue
@@ -839,7 +851,6 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
         # Expiry and idle tail judgements run on an update, before input
         # for that object. Keep nominal timing across gaps in the replay
         # (intro skips, incomplete plays or sparse synthetic test frames).
-        max_gap = math.ceil(2 * 1000 / 60 * clock_rate)
         for ev in raw_events:
             if ev.is_hold_tail:
                 automatic = (ev.time >= ev.object_time + 1.5 * windows.w_100
