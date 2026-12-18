@@ -157,6 +157,7 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(compute_hit_windows(6, V2 | 64).w_max, 27)
 
     def test_scaled_windows_and_same_column_expiry(self):
+        self.assertEqual(compute_hit_windows(7.8, V2 | 16 | 64).w_100, 110)
         windows = compute_hit_windows(6, V2 | 64)
         self.assertEqual(windows.w_miss, 170)
         self.assertEqual(windows.w_100, 163)
@@ -234,6 +235,23 @@ class ScoreTests(unittest.TestCase):
             (1, 1105, "300g"), (0, 1106, "miss"),
             (0, 1191, "miss"), (1, 1191, "300g"),
         ])
+
+    def test_v2_tap_expiry_reserves_only_its_own_update(self):
+        chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 0, 1120, 1120, False)]
+        for expiry in (1106, 1108):
+            frames = [(1104, 0), (expiry, 1), (1150, 0)]
+            self.assertEqual(simulate(V2, chart, frames).final_counts["miss"], 2)
+            frames.insert(1, (expiry, 0))
+            self.assertEqual(simulate(V2, chart, frames).final_counts["geki"], 1)
+        on_next = simulate(V2, chart, [(1104, 0), (1120, 1)])
+        self.assertEqual(on_next.final_counts["geki"], 1)
+
+    def test_v2_regrab_timeout_keeps_prior_release_offset(self):
+        chart = [HitObject(0, 0, 1000, 1100, True)]
+        for release, grade in [(905, "50"), (904, "miss")]:
+            result = simulate(V2, chart, [(850, 1), (release, 0), (1050, 1), (1259, 1)])
+            self.assertEqual(result.hit_events[-1].time, 1259)
+            self.assertEqual(result.hit_events[-1].judgement, grade)
 
     def test_v2_stall_crosses_both_head_windows(self):
         chart = [HitObject(0, 0, 1000, 1200, True)]

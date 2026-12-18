@@ -90,6 +90,9 @@ def compute_hit_windows(od: float, mods: int) -> HitWindows:
     # integer windows before applying the 1.5x LN release allowance.
     perfect = 16.0
     if is_v2:
+        # Stable stores OD as Single before interpolating the windows in
+        # double precision. This matters at integer boundaries after mods.
+        od = float(np.float32(od))
         perfect = 19.4 - (od - 5) * (0.6 if od < 5 else 1.1)
     scale = clock_rate_from_mods(mods)
     if is_ez:
@@ -680,7 +683,9 @@ def _v2_tail(
         state.held_until = timeout
     elif released is not None:
         state.held_until = released
-    if released is None or held:
+    # Timeout while re-grabbed keeps the last release offset. A broken
+    # hold can still receive a 50 inside the extended release window.
+    if released is None:
         grade = JUDGEMENT_MISS
     else:
         grade = windows.judge(abs(released - end) / 1.5)
@@ -821,6 +826,14 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                     previous = obj_states[col_objs[position - 1].index]
                     if previous.held_until is not None:
                         expired = max(expired, previous.held_until)
+                if is_v2 and not obj.is_hold and scan < n_edges:
+                    # The column target is selected before expiring the tap.
+                    # A press on that update cannot fall through to a future
+                    # note. A later frame in the same millisecond can.
+                    t, down = col_edges[scan]
+                    if (down and t < next_time and (t, col, False) not in later_edges
+                            and t == _frame_at_or_after(kf_times, expired, max_gap)):
+                        edge_idx = scan + 1
                 if is_v2 and obj.is_hold:
                     # A stall can cross both head windows. If normal sampling
                     # resumes around the gap, run the first idle check on
