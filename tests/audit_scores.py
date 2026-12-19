@@ -22,6 +22,7 @@ from om_renderer import simulator
 from om_renderer.beatmap import parse_beatmap
 from om_renderer.replay import parse_replay
 from om_renderer.stall_probe import probe_stalls
+from om_renderer.life_recovery import simulate_with_recovery, without_statistics
 from tests.mania_score_reference import compare_v2
 
 
@@ -139,7 +140,15 @@ def check(task):
         return dict(record, skip="empty_frames")
     if replay.mods != row["mods"] or replay.mode != 3:
         return dict(record, skip="stale_header")
-    result = simulator.simulate_replay(chart, replay)
+    blind = len(options) > 3 and options[3] and replay.mods & V2
+    if blind:
+        result, raw, recovery = simulate_with_recovery(chart, without_statistics(replay), calculate_pp=False)
+        if recovery:
+            record["life_recovery"] = recovery
+            record["raw"] = dict(hits=raw.final_counts, max_combo=raw.final_max_combo,
+                                 score=raw.final_score)
+    else:
+        result = simulator.simulate_replay(chart, replay)
     hits = replay.to_summary()["hits"]
     delta = {k: result.final_counts[k] - v for k, v in hits.items()}
     combo = result.final_max_combo - replay.max_combo
@@ -173,6 +182,10 @@ def summarize(counts, record):
     counts["combo_exact"] += record["combo_delta"] == 0
     counts["score_exact"] += record["score_delta"] == 0
     counts["all_exact"] += record["exact"]
+    if "life_recovery" in record:
+        counts["life_inferred"] += 1
+        counts["life_inferred_exact"] += record["exact"]
+        counts["life_multiple_lanes"] += len(record["life_recovery"]["hypotheses"]) > 1
     if "stall_probe" in record:
         prediction = record["stall_probe"]["prediction"]
         counts["stall_predictions"] += prediction is not None
@@ -204,6 +217,8 @@ def main():
                         help="Only simulate charts with a local .osu and its audio file")
     parser.add_argument("--probe-stalls", action="store_true",
                         help="Test missing-tap hypotheses separately from exact V2 matches")
+    parser.add_argument("--blind-life", action="store_true",
+                        help="Mask all V2 score statistics and infer lost input from life and frame times")
     parser.add_argument("--probe-tails", action="store_true",
                         help="Test individual V2 tail timings on score discrepancies and matched controls")
     parser.add_argument("--year", type=int, help="Recording year in Beijing time (UTC+8)")
@@ -214,6 +229,8 @@ def main():
     parser.add_argument("--report", type=Path, help="New local JSONL file, never overwrites")
     parser.add_argument("--candidates", type=int, default=8, help="Event leads per mismatch")
     args = parser.parse_args()
+    if args.blind_life and (args.probe_stalls or args.probe_tails or args.all_v1):
+        parser.error("--blind-life requires V2 and cannot be combined with header-based probes")
     if args.jobs < 1 or args.candidates < 0 or (args.limit is not None and args.limit < 1):
         parser.error("jobs and limit must be positive, candidates must be nonnegative")
     if args.report and args.report.resolve().is_relative_to(Path(r"G:\#osu").resolve()):
@@ -249,7 +266,8 @@ def main():
         chart = charts.get(row["beatmap_hash"])
         groups[row["mods_text"]].append((path, row, chart and chart["path"],
                                          args.candidates if args.report else 0, args.compare_ppy,
-                                         args.probe_stalls, args.local_songs, args.probe_tails))
+                                         args.probe_stalls, args.local_songs, args.probe_tails,
+                                         args.blind_life))
     print("Unclassified index entries without headers:", missing, flush=True)
     if args.year is not None:
         print("Undated entries excluded:", undated, flush=True)
