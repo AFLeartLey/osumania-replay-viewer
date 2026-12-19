@@ -130,6 +130,11 @@ def main():
     full = args.all_v1 or args.all_v2
     limit = args.limit if args.limit else (None if full else 20)
     data = json.loads(args.index.read_text(encoding="utf-8"))
+    charts = dict(data["db_beatmaps"])
+    for entry in data.get("songs_files", {}).values():
+        if entry.get("d"):
+            charts.setdefault(entry["d"]["md5"], entry["d"])
+    charts.update(data.get("exported_beatmaps", {}))
     groups = defaultdict(list)
     missing = 0
     for path, entry in data["replays_files"].items():
@@ -139,7 +144,7 @@ def main():
             continue
         if full and bool(row["mods"] & V2) != args.all_v2:
             continue
-        chart = data["db_beatmaps"].get(row["beatmap_hash"])
+        chart = charts.get(row["beatmap_hash"])
         groups[row["mods_text"]].append((path, row, chart and chart["path"],
                                          args.candidates if args.report else 0, args.compare_ppy))
     print("Unclassified index entries without headers:", missing, flush=True)

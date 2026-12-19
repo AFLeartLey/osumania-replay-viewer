@@ -1,0 +1,49 @@
+import hashlib
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from om_renderer import osu_dir
+
+
+class ReplayIndexTests(unittest.TestCase):
+    def test_supplement_db_without_retaining_removed_maps(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            songs, exports = root / "Songs", root / "Exports"
+            songs.mkdir()
+            exports.mkdir()
+            (root / "osu!.db").touch()
+            native = songs / "known.osu"
+            native.touch()
+            loose = songs / "loose.osu"
+            loose.write_bytes(b"[General]\nMode:3\n")
+            digest = hashlib.md5(loose.read_bytes()).hexdigest()
+            archived = b"[General]\nMode:3\n[Metadata]\nTitle:Archived\n"
+            other = hashlib.md5(archived).hexdigest()
+            archive = exports / "chart.osz"
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("../outside.osu", archived)
+            replays = root / "Replays"
+            replays.mkdir()
+            for key in (digest, other):
+                (replays / (key + ".osr")).touch()
+            db = {"known": {"path": str(native)}}
+            index = osu_dir.OsuDirectoryIndex()
+            with (patch.object(osu_dir, "CACHE_DIR", root / "cache"),
+                  patch.object(osu_dir, "parse_osu_db", return_value=db),
+                  patch.object(osu_dir, "parse_replay_header_fast",
+                               side_effect=lambda path, mania_only: {"beatmap_hash": Path(path).stem})):
+                for _ in range(2):
+                    index.scan(str(root))
+                    self.assertEqual(set(index.beatmaps_by_md5), {"known", digest, other})
+                    self.assertTrue(all(r["matched_beatmap"] for r in index.replays))
+                    self.assertEqual(set(index._load_cache(root)["db_beatmaps"]), {"known"})
+                    self.assertEqual(Path(index.beatmaps_by_md5[other]["path"]).read_bytes(), archived)
+                    self.assertFalse((root / "outside.osu").exists())
+                loose.unlink()
+                archive.unlink()
+                index.scan(str(root))
+                self.assertEqual(set(index.beatmaps_by_md5), {"known"})

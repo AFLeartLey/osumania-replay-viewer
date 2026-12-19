@@ -9,6 +9,8 @@ import json
 import os
 import struct
 import time
+import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -191,7 +193,7 @@ def parse_osu_db(
     return index
 
 
-def _fast_collect_osu_files(songs_dir: Path) -> List[Tuple[str, int, int]]:
+def _fast_collect_osu_files(songs_dir: Path, indexed: Optional[set] = None) -> List[Tuple[str, int, int]]:
     """Fast os.scandir collection of .osu files (Songs/<set>/*.osu + nested fallback)."""
     found: List[Tuple[str, int, int]] = []
 
@@ -200,7 +202,7 @@ def _fast_collect_osu_files(songs_dir: Path) -> List[Tuple[str, int, int]]:
             with os.scandir(dir_path) as it:
                 for entry in it:
                     if entry.is_file(follow_symlinks=False):
-                        if entry.name.lower().endswith(".osu"):
+                        if entry.name.lower().endswith(".osu") and not (indexed and entry.path in indexed):
                             try:
                                 st = entry.stat(follow_symlinks=False)
                                 found.append((entry.path, st.st_mtime_ns, st.st_size))
@@ -212,6 +214,33 @@ def _fast_collect_osu_files(songs_dir: Path) -> List[Tuple[str, int, int]]:
             pass
 
     _scan(str(songs_dir), 0)
+    return found
+
+
+def _exported_charts(exports: Path, missing: set) -> Dict[str, Dict[str, Any]]:
+    """Recover exact chart versions from local exports, never unpack member paths."""
+    found = {}
+    if not missing or not exports.is_dir():
+        return found
+    for archive in exports.glob("*.osz"):
+        try:
+            with zipfile.ZipFile(archive) as pack:
+                for entry in pack.infolist():
+                    if not entry.filename.lower().endswith(".osu") or entry.file_size > 32 * 1024**2:
+                        continue
+                    raw = pack.read(entry)
+                    digest = hashlib.md5(raw).hexdigest()
+                    if digest not in missing or digest in found:
+                        continue
+                    target = CACHE_DIR / "exported-charts" / (digest + ".osu")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if not target.is_file() or target.read_bytes() != raw:
+                        target.write_bytes(raw)
+                    meta = parse_beatmap_metadata_fast(target)
+                    if meta and meta["md5"] == digest:
+                        found[digest] = dict(meta, exists=True)
+        except (OSError, RuntimeError, zipfile.BadZipFile, EOFError, zlib.error):
+            continue
     return found
 
 
@@ -339,10 +368,15 @@ class OsuDirectoryIndex:
         # Carry forward cached Songs/ entries in case we need them
         cached_songs: Dict[str, Any] = cache.get("songs_files") if isinstance(cache.get("songs_files"), dict) else {}
 
-        if (not self.beatmaps_by_md5 or force_songs_scan) and songs_dir.is_dir():
-            osu_entries = _fast_collect_osu_files(songs_dir)
+        if songs_dir.is_dir():
+            # Keep the database snapshot separate so deleted loose files
+            # cannot survive in the cache under an unchanged osu!.db signature.
+            indexed = {m["path"] for m in self.beatmaps_by_md5.values()}
+            self.beatmaps_by_md5 = self.beatmaps_by_md5.copy()
+            osu_entries = _fast_collect_osu_files(songs_dir, indexed)
             total_osu = len(osu_entries)
-            emit("beatmaps", 8.0, 0, total_osu)
+            start_pct = 54.0 if indexed else 8.0
+            emit("beatmaps", start_pct, 0, total_osu)
 
             to_parse: List[Tuple[str, int, int]] = []
             reused = 0
@@ -350,7 +384,7 @@ class OsuDirectoryIndex:
                 c_ent = cached_songs.get(p_str)
                 if c_ent and c_ent.get("m") == mtime_ns and c_ent.get("s") == size and c_ent.get("d"):
                     meta = c_ent["d"]
-                    self.beatmaps_by_md5[meta["md5"]] = meta
+                    self.beatmaps_by_md5.setdefault(meta["md5"], meta)
                     new_cache["songs_files"][p_str] = c_ent
                     reused += 1
                 else:
@@ -358,7 +392,7 @@ class OsuDirectoryIndex:
 
             done_cnt = reused
             if reused and total_osu:
-                emit("beatmaps", 8.0 + (done_cnt / total_osu) * 46.0, done_cnt, total_osu)
+                emit("beatmaps", start_pct + (done_cnt / total_osu) * (55 - start_pct), done_cnt, total_osu)
 
             if to_parse:
                 workers = min(8, max(2, os.cpu_count() or 4))
@@ -372,20 +406,12 @@ class OsuDirectoryIndex:
                             meta = fut.result()
                             if meta:
                                 meta["exists"] = True
-                                self.beatmaps_by_md5[meta["md5"]] = meta
+                                self.beatmaps_by_md5.setdefault(meta["md5"], meta)
                                 new_cache["songs_files"][p_str] = {"m": mtime_ns, "s": size, "d": meta}
                         except Exception:
                             pass
                         if done_cnt % report_step == 0 or done_cnt == total_osu:
-                            emit("beatmaps", 8.0 + (done_cnt / max(1, total_osu)) * 46.0, done_cnt, total_osu)
-        else:
-            new_cache["songs_files"] = cached_songs
-
-        # Build sorted mania-first beatmap list
-        self.beatmaps_list = list(self.beatmaps_by_md5.values())
-        self.beatmaps_list.sort(
-            key=lambda b: (0 if b.get("mode") == 3 else 1, (b.get("artist") or "").lower(), (b.get("title") or "").lower(), (b.get("version") or "").lower())
-        )
+                            emit("beatmaps", start_pct + (done_cnt / total_osu) * (55 - start_pct), done_cnt, total_osu)
 
         # 2. Scan Skins/ (fast os.scandir)
         emit("skins", 56.0, 0, 0)
@@ -448,6 +474,15 @@ class OsuDirectoryIndex:
                         parsed_by_path[p_str] = None
                     if done_osr % report_step == 0 or done_osr == total_osr:
                         emit("replays", 64.0 + (done_osr / max(1, total_osr)) * 30.0, done_osr, total_osr)
+
+        missing = {r["beatmap_hash"] for r in parsed_by_path.values() if r} - self.beatmaps_by_md5.keys()
+        exported = _exported_charts(osu_dir / "Exports", missing)
+        self.beatmaps_by_md5 = {**self.beatmaps_by_md5, **exported}
+        new_cache["exported_beatmaps"] = exported
+        self.beatmaps_list = sorted(
+            self.beatmaps_by_md5.values(),
+            key=lambda b: (0 if b.get("mode") == 3 else 1, (b.get("artist") or "").lower(), (b.get("title") or "").lower(), (b.get("version") or "").lower())
+        )
 
         # Assemble replays in mtime-descending order and attach matched beatmap
         for p_str, _mt, _sz, _sd in osr_entries:
