@@ -619,6 +619,7 @@ def _v2_tail(
     obj: HitObject, state: ObjectRuntimeState, windows: HitWindows,
     edges: List[Tuple[float, bool]], cursor: int, next_time: float,
     drops: List[Tuple[float, int, int]], gaps: List[Tuple[float, float, int, int, float]],
+    frame_times: List[float], later_edges: Dict[Tuple[float, int, bool], int],
     head_expiry: Optional[float] = None, press_on_update: bool = True,
 ) -> Tuple[int, HitEvent]:
     """Resolve the end of a hold independently of its head and any combo drops."""
@@ -685,9 +686,15 @@ def _v2_tail(
                 until = min(obj.time + windows.w_50 + 1, opening - 1)
                 if until > t:
                     gaps.append((t, until, obj.column, obj.index, min(regrab, opening)))
-                if opening <= obj.time + windows.w_50 + 1 and opening < regrab:
-                    when = opening
-                    break
+                if opening <= obj.time + windows.w_50 + 1 and opening <= regrab:
+                    # The first update inside the tail window can itself
+                    # re-grab the hold. Only an earlier idle frame ends it,
+                    # even when both frames share the same millisecond.
+                    first = bisect.bisect_left(frame_times, opening)
+                    if (regrab == math.inf or frame_times[first] < regrab
+                            or (regrab, obj.column, False) in later_edges):
+                        when = opening
+                        break
     if held:
         state.held_until = timeout
     elif released is not None:
@@ -871,7 +878,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                 if obj.is_hold and is_v2:
                     edge_idx, tail = _v2_tail(
                         obj, st, windows, col_edges, edge_idx, next_time, drops, gaps,
-                        expired, press_on_update=(expired, col, False) not in later_edges,
+                        kf_times, later_edges, expired, press_on_update=(expired, col, False) not in later_edges,
                     )
                     raw_events.append(tail)
                 continue
@@ -904,7 +911,9 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                         is_hold_head=True,
                     ))
 
-                    edge_idx, tail = _v2_tail(obj, st, windows, col_edges, edge_idx, next_time, drops, gaps)
+                    edge_idx, tail = _v2_tail(
+                        obj, st, windows, col_edges, edge_idx, next_time, drops, gaps, kf_times, later_edges,
+                    )
                     raw_events.append(tail)
                     continue
 

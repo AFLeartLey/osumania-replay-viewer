@@ -279,6 +279,19 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.state_at(1061)["combo"], 0)
         self.assertEqual(result.combo_segments, [1, 1, 1])
 
+    def test_v2_regrab_on_first_frame_inside_tail_window(self):
+        chart = [HitObject(0, 0, 1000, 1200, True)]
+        # The tail window opens at 1070, between recorded updates.
+        frames = [(1000, 1), (1003, 0), (1064, 0), (1072, 1), (1200, 0)]
+        tail = simulate(V2, chart, frames).hit_events[-1]
+        self.assertEqual((tail.time, tail.judgement), (1200, "50"))
+
+    def test_v2_idle_frame_at_tail_opening_precedes_same_ms_regrab(self):
+        chart = [HitObject(0, 0, 1000, 1200, True)]
+        frames = [(1000, 1), (1003, 0), (1064, 0), (1070, 0), (1070, 1), (1200, 0)]
+        tail = simulate(V2, chart, frames).hit_events[-1]
+        self.assertEqual((tail.time, tail.judgement), (1070, "miss"))
+
     def test_v2_zero_duration_hold_still_has_a_tail(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "short.osu"
