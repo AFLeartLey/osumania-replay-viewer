@@ -82,9 +82,12 @@ python -m venv .venv
 ### 2. 回放解析与 ScoreV1 / ScoreV2 模拟
 
 - ScoreV1 模拟奖励槽和长按连击。ScoreV2 分别判定长按头尾，按连击权重和准度曲线累计分数。
+- ScoreV2 遇到输入空档时，程序用回放血量采样、帧间隔和同列按键间隔检查是否可能漏记一次短按。只有可行方案的逐事件计分一致时，才自动采用推测输入。预览和导出会提示补按，可在回放卡切换候选或恢复原始输入。重新加载将重新计算，不会改写回放。血量模型有近似，推测的列号和按键时长不能当作真实操作。
+- 若自动推算没有结果且判定仍有差异，可手动检查输入空档。手动检查会使用录制判定数，并按总分和连击筛选可供查看的候选。
 - 模拟仍可能在密集长按、漏键、同轨连续音符和变速 Mod 下产生差异。精确复盘时请对照原始回放。信息卡会提示六类判定计数、最大连击或分数不一致的情况。
 - 可用 `python -m unittest discover -s tests` 运行单元测试，用 `python -m tests.check_clip` 验证 FFmpeg 切片。使用 `python tests/audit_scores.py .cache/实际索引文件名.json --limit 50 --mods V2 NM HRV2 DTV2` 只读对账，需提前扫描谱面库。
 - 加上 `--all-v2 --compare-ppy --jobs 8 --report build/v2-comparison.jsonl` 可对同一批模拟事件比较计分公式。全库模式请去掉 `--limit` 和 `--mods`，并指定尚不存在的报告文件名。
+- 使用 `python -m tests.audit_scores .cache/实际索引文件名.json --all-v2 --year 2026 --local-songs --blind-life --compare-ppy --jobs 8 --report build/life.jsonl` 复测本地可播放回放。模拟前清空六类判定、分数、最大连击和全连标记，计算后再核对。报告的 `life_recovery` 和 `raw` 分别保留推算依据与原始输入结果。去掉 `--blind-life` 可单独核对原始输入。
   - `reference_delta` 的三个数均为重算分减去回放头总分。`ppy` 使用 [ppy/osu mania 计分公式](https://github.com/ppy/osu/blob/5da0a8a3b12da3073768612993667fd3555748d8/osu.Game.Rulesets.Mania/Scoring/ManiaScoreProcessor.cs)，`ppy_v2_weights` 换成 stable 的连击与准度权重，`ppy_v2_weights_and_mods` 再应用 stable 的倍率和舍入顺序。
   - 对照固定了判定和连击序列，只比较计分，未运行 lazer 的输入处理。回放头仅含汇总数据，候选事件用于定位差异。
 - 通过时间索引二分结构实现 $O(\log N)$ 的任意时间戳状态、按键区间与判定分布查询。

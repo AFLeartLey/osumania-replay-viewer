@@ -19,6 +19,7 @@ from .analyser import analyse_beatmap
 from .beatmap import Beatmap, parse_beatmap
 from .config import BASE_DIR, DATA_DIR, ConfigManager, PLUGINS_DIR, find_ffmpeg, find_fonts, stable_scroll_settings
 from .gpu import detect_render_devices
+from .life_recovery import simulate_with_recovery
 from .native_renderer import NativeManiaRenderer
 from .osu_dir import OsuDirectoryIndex
 from .plugin_manager import PluginManager
@@ -172,7 +173,7 @@ class AppState:
         with self.lock:
             rep = parse_replay(replay_path, parse_frames=True)
             bm = parse_beatmap(beatmap_path)
-            sim = simulate_replay(bm, rep)
+            sim, raw, recovery = simulate_with_recovery(bm, rep)
             bm = sim.beatmap
             analysis = analyse_beatmap(bm, mods=rep.mods)
 
@@ -180,12 +181,13 @@ class AppState:
             skin_dir = self.osu_index.resolve_skin_path(sid)
             skin = Skin(skin_dir=skin_dir, keys=bm.key_count)
 
-            self.replay = rep
+            self.replay = sim.replay
             self.beatmap = bm
             self.sim = sim
-            self.raw_sim = sim
+            self.raw_sim = raw
             self.session_id += 1
-            self.stall_report = self.tap_index = None
+            self.stall_report = recovery
+            self.tap_index = 0 if recovery else None
             self.analysis = analysis
             self.skin = skin
             self.skin_id = sid
@@ -207,7 +209,7 @@ class AppState:
                 raise ValueError("当前回放已切换。")
             replay = raw.replay
             if (not replay.mods & (1 << 29) or raw.beatmap.md5 != replay.beatmap_hash
-                    or raw.final_counts == replay.to_summary()["hits"]):
+                    or (not self.stall_report and raw.final_counts == replay.to_summary()["hits"])):
                 raise ValueError("仅支持谱面匹配且判定有差异的 ScoreV2 回放。")
             if choice == "probe":
                 if self.stall_report is None:
@@ -306,7 +308,7 @@ class AppState:
             "input_review": {
                 "available": bool(self.raw_sim and self.replay.mods & (1 << 29)
                                   and self.beatmap.md5 == self.replay.beatmap_hash
-                                  and self.raw_sim.final_counts != self.replay.to_summary()["hits"]),
+                                  and (self.stall_report or self.raw_sim.final_counts != self.replay.to_summary()["hits"])),
                 "report": self.stall_report,
                 "choice": self.tap_index,
                 "raw_score": self.raw_sim.final_score if self.raw_sim else None,
