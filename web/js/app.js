@@ -14,6 +14,7 @@ let appConfig = null;
 let currentSession = null;
 let allPlugins = [];
 let replaysCache = [];
+let replayFilter = 'all';
 let renderDevices = { gpu_available: false, gpu_name: '', vendor: 'none', encoders: {} };
 let isRendering = false;
 let isScanning = false;
@@ -25,7 +26,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('show'), 2800);
+  el._t = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
 function fmtTime(ms) {
@@ -36,11 +37,34 @@ function fmtTime(ms) {
   return `${neg ? '-' : ''}${m}:${rem}`;
 }
 
+function switchTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
+}
+
+const POPOVER_IDS = ['themePopover', 'toolsPopover', 'hotkeysPopover', 'markerPopover', 'mapFieldsPopover', 'replayFieldsPopover'];
+function closePopovers(except = null) {
+  for (const id of POPOVER_IDS) {
+    if (id !== except) $(id).hidden = true;
+  }
+}
+
+function bindPopover(btnId, popId) {
+  $(btnId).onclick = (e) => {
+    e.stopPropagation();
+    const pop = $(popId);
+    const shouldOpen = pop.hidden;
+    closePopovers(popId);
+    pop.hidden = !shouldOpen;
+  };
+}
+
 const preview = new PreviewController({
   imgEl: $('previewImg'),
   emptyEl: $('previewEmpty'),
   layerEl: $('previewPluginLayer'),
   wrapEl: $('previewWrap'),
+  hudEl: $('dragCoordHud'),
   onSelectPlugin: (pid) => {
     pluginsUI.select(pid);
     preview.setSelectedPlugin(pid);
@@ -72,12 +96,52 @@ const pluginsUI = new PluginsUI({
   },
 });
 
+const player = createPlayer(preview, fmtTime);
+const markers = createMarkers(player, fmtTime);
+
+// ------------------------------------------------------------------
+// Top Bar & Export Badge Sync
+// ------------------------------------------------------------------
+
+function updateExportBadge() {
+  const dev = (appConfig?.video?.render_device || 'gpu') === 'gpu' && renderDevices?.gpu_available ? 'GPU' : 'CPU';
+  const h = Number($('vidH').value || appConfig?.video?.height || 1080);
+  const fps = Number($('vidFps').value || appConfig?.video?.fps || 60);
+  const fmt = ($('vidFormat').value || appConfig?.video?.format || 'mp4').toUpperCase();
+  const resTag = h === 2160 ? '4K' : `${h}p`;
+  const clip = $('useClip').checked;
+  const clipPrefix = clip && currentSession?.loaded
+    ? `片段 ${fmtTime($('clipStart').valueAsNumber || 0)}–${fmtTime($('clipEnd').valueAsNumber || 0)} · `
+    : '';
+  $('exportBadgeText').textContent = `${clipPrefix}${dev} · ${resTag}${fps} · ${fmt}`;
+
+  const reviewChoice = currentSession?.input_review?.choice;
+  $('btnStartRenderLabel').textContent = reviewChoice != null
+    ? '渲染推测输入'
+    : clip ? '渲染片段' : '开始渲染';
+}
+
+function updateTopSessionPill(session) {
+  const dot = $('topSessionDot');
+  const title = $('topSessionTitle');
+  const grade = $('topSessionGrade');
+  if (!session?.loaded) {
+    dot.classList.remove('loaded');
+    title.textContent = '未加载回放';
+    grade.hidden = true;
+    return;
+  }
+  const bm = session.beatmap;
+  const rep = session.replay;
+  dot.classList.add('loaded');
+  title.textContent = `${bm.artist_unicode || bm.artist} - ${bm.title_unicode || bm.title} [${bm.version}]`;
+  grade.textContent = rep.grade.replace('XH', 'SS').replace('X', 'SS').replace('SH', 'S');
+  grade.hidden = false;
+}
+
 // ------------------------------------------------------------------
 // Render Lock & Progress Polling
 // ------------------------------------------------------------------
-
-const player = createPlayer(preview, fmtTime);
-const markers = createMarkers(player, fmtTime);
 
 function setRenderLocked(locked) {
   if (locked) player.pause();
@@ -215,6 +279,7 @@ function updateDeviceButtons() {
   const vendor = (renderDevices?.vendor || '').toUpperCase();
   $('gpuDeviceMeta').textContent = gpuOk ? `${vendor}` : '不可用';
   $('gpuNameBadge').textContent = gpuOk ? `${renderDevices.gpu_name || 'GPU'} (${vendor})` : '仅 CPU';
+  updateExportBadge();
 }
 
 // ------------------------------------------------------------------
@@ -235,34 +300,80 @@ function populateSkins(skins, selectedId) {
 
 function updateClip() {
   const tl = currentSession?.timeline;
-  if (!tl) return null;
-  const a = $('clipStart').valueAsNumber, b = $('clipEnd').valueAsNumber;
+  const enabled = $('useClip').checked;
+  $('btnScopeFull').classList.toggle('active', !enabled);
+  $('btnScopeClip').classList.toggle('active', enabled);
+  $('clipFields').style.opacity = enabled ? '1' : '0.45';
+
+  if (!tl) {
+    $('clipSummary').textContent = '请先加载回放';
+    $('btnClipClear').hidden = true;
+    markers.setClip(null);
+    updateExportBadge();
+    return null;
+  }
+
+  const a = $('clipStart').valueAsNumber;
+  const b = $('clipEnd').valueAsNumber;
   const valid = Number.isInteger(a) && Number.isInteger(b) && a >= Math.round(tl.start_ms)
     && b <= Math.round(tl.total_end_ms) && a < b;
-  const enabled = $('useClip').checked;
-  $('clipSummary').textContent = !enabled ? '整曲导出 · 拖动时间轴后可取当前时间作为起点或终点' :
-    valid ? fmtTime(a) + ' – ' + fmtTime(b) + ' · 输出 ' + ((b-a)/tl.clock_rate/1000).toFixed(3) + ' 秒' :
-    '请输入时间轴内的整数毫秒，终点须晚于起点';
-  const track = $('marks');
-  const pos = t => 100 * (t - tl.start_ms) / (tl.total_end_ms - tl.start_ms);
-  track.style.background = enabled && valid ?
-    `linear-gradient(to right,transparent ${pos(a)}%,var(--md-secondary-container) ${pos(a)}% ${pos(b)}%,transparent ${pos(b)}%)` : '';
-  return enabled && valid ? [a,b] : null;
+
+  $('clipSummary').textContent = !enabled
+    ? '整曲导出 · 拖动时间轴后可按 I / O 或点击设起点/终点'
+    : valid
+      ? fmtTime(a) + ' – ' + fmtTime(b) + ' · 输出 ' + ((b - a) / tl.clock_rate / 1000).toFixed(3) + ' 秒'
+      : '请输入时间轴内的整数毫秒，终点须晚于起点';
+
+  const clr = $('btnClipClear');
+  if (enabled && valid) {
+    clr.hidden = false;
+    clr.textContent = `清除 ${fmtTime(a)}–${fmtTime(b)}`;
+  } else {
+    clr.hidden = true;
+  }
+
+  const clip = enabled && valid ? [a, b] : null;
+  markers.setClip(clip);
+  updateExportBadge();
+  return clip;
 }
 
 function renderInputReview(session) {
   const review = session?.input_review;
-  $('btnStartRender').textContent = review?.choice != null ? '渲染推测输入' : '开始渲染';
-  $('inputReview').hidden = !review?.available;
-  if (!review?.available) return;
+  const badge = $('btnInputReviewBadge');
+  const statusTag = $('inputReviewStatusTag');
   const note = $('inputReviewNote');
   const options = $('inputReviewOptions');
   options.replaceChildren();
+
+  updateExportBadge();
+
+  if (!session?.loaded) {
+    badge.hidden = true;
+    statusTag.textContent = '待加载';
+    statusTag.className = 'badge';
+    note.textContent = '请先在「回放」页签中选择回放以查看对账结果。';
+    return;
+  }
+
+  if (!review?.available) {
+    badge.hidden = true;
+    statusTag.textContent = '已对账一致';
+    statusTag.className = 'badge badge-ok';
+    note.textContent = '模拟判定、最大连击与录制总分一致，无需补按推测。';
+    return;
+  }
+
+  badge.hidden = false;
   const selected = review.choice !== null;
+  statusTag.textContent = selected ? '使用推测输入' : '发现差异';
+  statusTag.className = 'badge badge-warn';
+
   const candidates = review.report?.hypotheses || [];
   const button = (label, choice) => {
     const btn = document.createElement('button');
-    btn.className = 'btn';
+    btn.type = 'button';
+    btn.className = `btn btn-sm ${review.choice === choice ? 'btn-filled' : 'btn-outlined'}`;
     btn.textContent = label;
     btn.disabled = review.choice === choice;
     btn.onclick = async () => {
@@ -291,6 +402,7 @@ function renderInputReview(session) {
     };
     options.appendChild(btn);
   };
+
   if (!review.report) {
     note.textContent = '模拟判定与回放记录有差异。可检查输入空档内是否可能漏记一次短按。';
     button('检查输入空档', 'probe');
@@ -328,10 +440,12 @@ function renderInputReview(session) {
 
 function renderSessionInfo(session) {
   currentSession = session;
+  updateTopSessionPill(session);
   renderInputReview(session);
   preview.analysis = session?.analysis;
   player.load(session);
   markers.load(session);
+
   if (!session || !session.loaded) {
     displayReports(null);
     $('bmTitle').textContent = '未选择谱面';
@@ -344,6 +458,7 @@ function renderSessionInfo(session) {
     $('repChips').innerHTML = '';
     $('repJudgements').innerHTML = '';
     $('btnStartRender').disabled = true;
+    updateClip();
     return;
   }
 
@@ -403,7 +518,7 @@ function renderSessionInfo(session) {
   const defaultT = Math.round(bm.first_object_time + (bm.last_object_time - bm.first_object_time) * 0.38);
   const clamped = Math.max(Number(scrub.min), Math.min(Number(scrub.max), defaultT));
   scrub.value = clamped;
-  $('previewTimeLabel').textContent = fmtTime(clamped);
+  player.sync(clamped);
   preview.scheduleRefresh(clamped, true);
 }
 
@@ -411,12 +526,19 @@ function renderReplaysList(replays) {
   replaysCache = replays || [];
   const box = $('replayList');
   box.innerHTML = '';
-  if (!replaysCache.length) {
-    box.innerHTML = '<div class="card-sub" style="padding:10px;">无回放</div>';
+
+  const filtered = replaysCache.filter(r => {
+    if (replayFilter === 'matched' && !r.matched_beatmap) return false;
+    if (replayFilter === 'unmatched' && r.matched_beatmap) return false;
+    return true;
+  });
+
+  if (!filtered.length) {
+    box.innerHTML = '<div class="card-sub" style="padding:10px;text-align:center;">无匹配回放</div>';
     return;
   }
   const activePath = appConfig?.selected_replay || '';
-  for (const r of replaysCache) {
+  for (const r of filtered) {
     const bm = r.matched_beatmap;
     const item = document.createElement('div');
     item.className = `list-item${r.path === activePath ? ' active' : ''}${isRendering ? ' locked' : ''}`;
@@ -426,7 +548,7 @@ function renderReplaysList(replays) {
         <div class="list-item-title">${title}</div>
         <div class="list-item-sub">${r.username} · ${r.mods_text} · ${r.accuracy.toFixed(2)}% · ${r.score.toLocaleString()}</div>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;">
+      <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
         <span class="badge ${bm ? 'badge-ok' : 'badge-warn'}">${bm ? '已匹配' : '未匹配'}</span>
         <span class="badge mono">${r.grade.replace('XH', 'SS').replace('X', 'SS').replace('SH', 'S')}</span>
       </div>
@@ -492,17 +614,21 @@ function hydrateControls(cfg) {
   $('vidCrfVal').textContent = v.crf ?? 18;
   $('vidBitrate').value = v.bitrate || '12M';
   $('vidPreset').value = v.preset || 'medium';
+  const presetVal = `${v.width ?? 1920}x${v.height ?? 1080}`;
+  $('resPreset').value = ['1280x720', '1920x1080', '2560x1440', '3840x2160'].includes(presetVal) ? presetVal : '';
   $('ffmpegPathInput').value = cfg.ffmpeg_path || '';
   $('browserPathInput').value = cfg.browser_path || '';
   toggleQualityFields();
   updateDeviceButtons();
 
   const th = cfg.theme || { seed_color: '#6750A4', mode: 'dark' };
-  $('themeColorPicker').value = th.seed_color || '#6750A4';
+  const seed = th.seed_color || '#6750A4';
+  $('themeColorPicker').value = seed;
+  $('themeDot').style.background = seed;
   $('btnThemeMode').textContent = th.mode === 'light' ? '深色' : '浅色';
-  applyMd3Theme(th.seed_color || '#6750A4', th.mode || 'dark');
+  applyMd3Theme(seed, th.mode || 'dark');
   document.querySelectorAll('.swatch').forEach(sw => {
-    sw.classList.toggle('active', sw.dataset.color.toLowerCase() === (th.seed_color || '').toLowerCase());
+    sw.classList.toggle('active', sw.dataset.color.toLowerCase() === seed.toLowerCase());
   });
 }
 
@@ -575,6 +701,7 @@ async function savePatch(patch, refreshPreview = false) {
         bar.max = Math.round(res.session.timeline.total_end_ms);
         if (followEnd) $('clipEnd').value = bar.max;
         markers.load(res.session);
+        player.sync(+bar.value);
       }
       currentSession = res.session;
       updateClip();
@@ -589,18 +716,42 @@ async function savePatch(patch, refreshPreview = false) {
 
 function wireEvents() {
   document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.onclick = () => {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-      player.activate(btn.dataset.tab === 'watch');
-      btn.classList.add('active');
-      $(`tab-${btn.dataset.tab}`).classList.add('active');
-    };
+    btn.onclick = () => switchTab(btn.dataset.tab);
   });
+
+  // Top bar quick jumps & popovers
+  $('btnSessionPill').onclick = () => switchTab('files');
+  $('btnExportBadge').onclick = () => switchTab('export');
+  $('btnInputReviewBadge').onclick = () => switchTab('review');
+  $('btnJumpToReview').onclick = () => { closePopovers(); switchTab('review'); };
+
+  bindPopover('btnThemePopover', 'themePopover');
+  bindPopover('btnToolsPopover', 'toolsPopover');
+  bindPopover('btnHotkeys', 'hotkeysPopover');
+  bindPopover('btnMarkerFilter', 'markerPopover');
+  bindPopover('btnMapFields', 'mapFieldsPopover');
+  bindPopover('btnReplayFields', 'replayFieldsPopover');
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.popover') && !e.target.closest('.popover-anchor')) closePopovers();
+  });
+
+  $('btnShortcutOsuDir').onclick = () => {
+    closePopovers();
+    switchTab('files');
+    $('osuDirDetails').open = true;
+    $('osuDirInput').focus();
+  };
+  $('btnShortcutEngine').onclick = () => {
+    closePopovers();
+    switchTab('export');
+    $('enginePathsDetails').open = true;
+    $('ffmpegPathInput').focus();
+  };
 
   const setTheme = async (seedColor, mode) => {
     applyMd3Theme(seedColor, mode);
     $('themeColorPicker').value = seedColor;
+    $('themeDot').style.background = seedColor;
     $('btnThemeMode').textContent = mode === 'light' ? '深色' : '浅色';
     document.querySelectorAll('.swatch').forEach(sw => {
       sw.classList.toggle('active', sw.dataset.color.toLowerCase() === seedColor.toLowerCase());
@@ -617,25 +768,34 @@ function wireEvents() {
     setTheme(appConfig?.theme?.seed_color || '#6750A4', next);
   };
 
-  $('previewScrubber').oninput = (e) => {
-    const t = Number(e.target.value);
-    player.seek(t);
-  };
+  // Stage controls
+  $('previewScrubber').oninput = (e) => player.seek(Number(e.target.value));
   $('btnJumpGameplay').onclick = () => {
     if (!currentSession?.loaded) return;
     const bm = currentSession.beatmap;
-    const t = Math.round(bm.first_object_time + (bm.last_object_time - bm.first_object_time) * 0.42);
-    player.seek(t);
+    player.seek(Math.round(bm.first_object_time + (bm.last_object_time - bm.first_object_time) * 0.42));
   };
   $('btnJumpResults').onclick = () => {
     if (!currentSession?.loaded) return;
-    const tl = currentSession.timeline;
-    const t = Math.round(tl.gameplay_end_ms + 1200);
-    player.seek(t);
+    player.seek(Math.round(currentSession.timeline.gameplay_end_ms + 1200));
   };
-  $('toggleDragLayout').onchange = (e) => preview.setEditLayout(e.target.checked);
+  let layoutEnabled = true;
+  $('btnToggleLayout').onclick = () => {
+    layoutEnabled = !layoutEnabled;
+    $('btnToggleLayout').classList.toggle('active', layoutEnabled);
+    preview.setEditLayout(layoutEnabled);
+  };
 
-  // osu! directory scanning (async with live progress bar!)
+  // Replay filter pills
+  document.querySelectorAll('.rep-filter').forEach(btn => {
+    btn.onclick = () => {
+      replayFilter = btn.dataset.filter;
+      document.querySelectorAll('.rep-filter').forEach(b => b.classList.toggle('active', b === btn));
+      renderReplaysList(replaysCache);
+    };
+  });
+
+  // osu! directory scanning
   $('btnPickOsuDir').onclick = async () => {
     const res = await api.pickPath('folder', $('osuDirInput').value);
     if (res.path) {
@@ -654,7 +814,9 @@ function wireEvents() {
       showToast(e.message);
     }
   };
-  $('btnCreateDemo').onclick = async () => {
+
+  const triggerCreateDemo = async () => {
+    closePopovers();
     try {
       const res = await api.createDemo();
       $('osuDirInput').value = res.summary.osu_dir;
@@ -667,6 +829,8 @@ function wireEvents() {
       showToast(e.message);
     }
   };
+  $('btnCreateDemo').onclick = triggerCreateDemo;
+  $('btnEmptyDemo').onclick = triggerCreateDemo;
 
   let searchTimer = null;
   $('replaySearchInput').oninput = (e) => {
@@ -700,6 +864,7 @@ function wireEvents() {
     }
   };
 
+  // Visual, HUD & Audio controls
   $('skinSelect').onchange = (e) => savePatch({ selected_skin: e.target.value }, true);
   $('syncSpeed').onclick = async () => {
     try {
@@ -735,6 +900,7 @@ function wireEvents() {
   $('sfxVolRange').onchange = (e) => savePatch({ audio: { sfx_volume: Number(e.target.value) } }, false);
   $('hitsoundToggle').onchange = (e) => savePatch({ audio: { enable_hitsounds: e.target.checked } }, false);
 
+  // Plugin actions
   $('btnDisableAllPlugins').onclick = async () => {
     for (const p of allPlugins) {
       await api.updatePlugin(p.id, { enabled: false });
@@ -808,12 +974,13 @@ function wireEvents() {
     const [w, h] = e.target.value.split('x').map(Number);
     $('vidW').value = w;
     $('vidH').value = h;
+    updateExportBadge();
     savePatch({ video: { width: w, height: h } });
   };
-  $('vidW').onchange = (e) => savePatch({ video: { width: Number(e.target.value) } });
-  $('vidH').onchange = (e) => savePatch({ video: { height: Number(e.target.value) } });
-  $('vidFps').onchange = (e) => savePatch({ video: { fps: Number(e.target.value) } });
-  $('vidFormat').onchange = (e) => savePatch({ video: { format: e.target.value } });
+  $('vidW').onchange = (e) => { updateExportBadge(); savePatch({ video: { width: Number(e.target.value) } }); };
+  $('vidH').onchange = (e) => { updateExportBadge(); savePatch({ video: { height: Number(e.target.value) } }); };
+  $('vidFps').onchange = (e) => { updateExportBadge(); savePatch({ video: { fps: Number(e.target.value) } }); };
+  $('vidFormat').onchange = (e) => { updateExportBadge(); savePatch({ video: { format: e.target.value } }); };
   $('vidCodec').onchange = (e) => savePatch({ video: { codec: e.target.value } });
   $('vidQualityMode').onchange = (e) => {
     toggleQualityFields();
@@ -830,12 +997,42 @@ function wireEvents() {
   };
   $('browserPathInput').onchange = (e) => savePatch({ browser_path: e.target.value });
 
+  // Unified clip controls (shared between timeline and export tab)
   $('useClip').onchange = updateClip;
-  for (const side of ['Start','End']) {
+  $('btnScopeFull').onclick = () => { $('useClip').checked = false; updateClip(); };
+  $('btnScopeClip').onclick = () => { $('useClip').checked = true; updateClip(); };
+  $('btnClipClear').onclick = () => { $('useClip').checked = false; updateClip(); showToast('已恢复整曲导出'); };
+  for (const side of ['Start', 'End']) {
     const field = $('clip' + side);
     field.oninput = () => { $('useClip').checked = true; updateClip(); };
-    $('set' + side).onclick = () => { field.value = $('previewScrubber').value; field.oninput(); };
+    $('set' + side).onclick = () => {
+      if (!currentSession?.loaded) return;
+      field.value = $('previewScrubber').value;
+      field.oninput();
+    };
   }
+  $('btnClipIn').onclick = () => {
+    if (!currentSession?.loaded) return;
+    $('clipStart').value = $('previewScrubber').value;
+    $('useClip').checked = true;
+    updateClip();
+    showToast('已设起点 ' + fmtTime(Number($('clipStart').value)));
+  };
+  $('btnClipOut').onclick = () => {
+    if (!currentSession?.loaded) return;
+    $('clipEnd').value = $('previewScrubber').value;
+    $('useClip').checked = true;
+    updateClip();
+    showToast('已设终点 ' + fmtTime(Number($('clipEnd').value)));
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (!currentSession?.loaded || isRendering) return;
+    if (e.target.matches('input,select,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'i' || e.key === 'I') $('btnClipIn').click();
+    if (e.key === 'o' || e.key === 'O') $('btnClipOut').click();
+  });
+
   $('btnStartRender').onclick = async () => {
     try {
       const outName = $('outputFilenameInput').value.trim();

@@ -2,14 +2,24 @@ const $ = id => document.getElementById(id);
 
 export function createPlayer(preview, fmtTime) {
   const bar = $('previewScrubber');
-  let timeline, context, gain, buffer, source, pending, active, playing;
+  let timeline, context, gain, buffer, source, pending, playing;
   let origin, start, rate, animation, busy, generation = 0;
-  const speed = () => Number($('watchSpeed').value) * timeline.clock_rate;
+  const speed = () => Number($('watchSpeed').value) * (timeline?.clock_rate || 1);
+
+  function syncJumpPills(t) {
+    const g = $('btnJumpGameplay');
+    const r = $('btnJumpResults');
+    if (!g || !r) return;
+    const isResults = Boolean(timeline && t >= timeline.gameplay_end_ms);
+    g.classList.toggle('active', !isResults);
+    r.classList.toggle('active', isResults);
+  }
 
   function display(t) {
-    bar.value = Math.round(t);
-    $('previewTimeLabel').textContent = fmtTime(t);
-    $('watchTime').textContent = fmtTime(t) + ' / ' + fmtTime(+bar.max);
+    const clamped = Math.max(+bar.min, Math.min(t, +bar.max));
+    bar.value = Math.round(clamped);
+    $('previewTimeLabel').textContent = fmtTime(clamped) + ' / ' + fmtTime(+bar.max);
+    syncJumpPills(clamped);
   }
 
   function pause() {
@@ -19,6 +29,7 @@ export function createPlayer(preview, fmtTime) {
     source?.stop();
     source = null;
     $('play').textContent = '播放';
+    preview.setPlaying?.(false);
   }
 
   function tick() {
@@ -47,6 +58,7 @@ export function createPlayer(preview, fmtTime) {
     }
     const token = ++generation;
     playing = true;
+    preview.setPlaying?.(true);
     $('play').textContent = '暂停';
     await context.resume();
     if (!pending) {
@@ -68,7 +80,7 @@ export function createPlayer(preview, fmtTime) {
       source.connect(gain);
       source.start(origin + Math.max(0, -start / 1000 / rate), Math.max(0, start / 1000));
     }
-    $('watchStatus').textContent = buffer ? '含 Mod 的实际速度 ' + rate.toFixed(2) + '×' : '音乐缺失或解码失败，正在静音查看';
+    $('watchStatus').textContent = buffer ? '含 Mod ' + rate.toFixed(2) + '×' : '静音查看';
     tick();
   }
 
@@ -76,7 +88,7 @@ export function createPlayer(preview, fmtTime) {
     if (!timeline) return;
     const resume = playing;
     pause();
-    display(Math.max(+bar.min, Math.min(t, +bar.max)));
+    display(t);
     if (resume) play();
     else preview.scheduleRefresh(+bar.value);
   }
@@ -89,8 +101,9 @@ export function createPlayer(preview, fmtTime) {
   $('watchVolume').oninput = () => { if (gain) gain.gain.value = +$('watchVolume').value / 100; };
 
   document.addEventListener('keydown', e => {
-    if (!active || e.target.matches('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
-    const action = {Space:'play', ArrowLeft:'rewind', ArrowRight:'forward'}[e.code];
+    if (!timeline || document.body.classList.contains('is-rendering')) return;
+    if (e.target.matches('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
+    const action = { Space: 'play', ArrowLeft: 'rewind', ArrowRight: 'forward' }[e.code];
     if (action) {
       e.preventDefault();
       $(action).click();
@@ -103,14 +116,12 @@ export function createPlayer(preview, fmtTime) {
       pause();
       pending = buffer = null;
       timeline = session?.timeline;
-      $('watchStatus').textContent = timeline ? '音乐随播放速度变调' : '请先选择回放';
-      $('watchTime').textContent = '';
+      $('watchStatus').textContent = timeline ? '就绪 · 预览变速随音频变调' : '请先选择回放';
+      if (timeline) display(+bar.value);
+      else $('previewTimeLabel').textContent = '0:00.0 / 0:00.0';
     },
-    activate(enabled) {
-      active = enabled;
-      if (!active) pause();
-      preview.setEditLayout(!active && $('toggleDragLayout').checked);
-      if (active && timeline) display(+bar.value);
-    }
+    sync(t = +bar.value) {
+      if (timeline) display(t);
+    },
   };
 }

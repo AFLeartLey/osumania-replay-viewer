@@ -3,11 +3,12 @@
 import { api } from './api.js';
 
 export class PreviewController {
-  constructor({ imgEl, emptyEl, layerEl, wrapEl, onPluginMoved, onSelectPlugin }) {
+  constructor({ imgEl, emptyEl, layerEl, wrapEl, hudEl, onPluginMoved, onSelectPlugin }) {
     this.imgEl = imgEl;
     this.emptyEl = emptyEl;
     this.layerEl = layerEl;
     this.wrapEl = wrapEl;
+    this.hudEl = hudEl || null;
     this.onPluginMoved = onPluginMoved;
     this.onSelectPlugin = onSelectPlugin;
 
@@ -15,6 +16,7 @@ export class PreviewController {
     this.selectedPluginId = null;
     this.editLayout = true;
     this.locked = false;
+    this.playing = false;
     this.currentTimeMs = 5000;
     this.lastBundle = null;
     this.frames = new Map(); // pid -> { box, iframe, plugin }
@@ -23,8 +25,23 @@ export class PreviewController {
     new ResizeObserver(() => this._repositionAll()).observe(this.wrapEl);
   }
 
+  _setHud(text) {
+    if (!this.hudEl) return;
+    if (!text) {
+      this.hudEl.hidden = true;
+      return;
+    }
+    this.hudEl.textContent = text;
+    this.hudEl.hidden = false;
+  }
+
   setLocked(locked) {
     this.locked = locked;
+    this._repositionAll();
+  }
+
+  setPlaying(playing) {
+    this.playing = Boolean(playing);
     this._repositionAll();
   }
 
@@ -70,6 +87,9 @@ export class PreviewController {
       }
     }
 
+    const badge = document.getElementById('activePluginCount');
+    if (badge) badge.textContent = String(activeWindowIds.size);
+
     this._repositionAll();
     if (this.lastBundle) {
       this._pushBundleToIframes(this.lastBundle);
@@ -109,7 +129,7 @@ export class PreviewController {
 
     // Drag to move plugin window in virtual 1920x1080 coordinates
     box.addEventListener('pointerdown', (e) => {
-      if (this.locked || !this.editLayout) return;
+      if (this.locked || this.playing || !this.editLayout) return;
       if (e.target === handle) return;
       e.preventDefault();
       if (this.onSelectPlugin) this.onSelectPlugin(entry.plugin.id);
@@ -121,6 +141,7 @@ export class PreviewController {
       const startY = e.clientY;
       const origX = entry.plugin.config.x;
       const origY = entry.plugin.config.y;
+      this._setHud(`${entry.plugin.name} · X ${origX}, Y ${origY}`);
 
       const onMove = (ev) => {
         const nx = Math.max(0, Math.min(1920 - 40, Math.round(origX + (ev.clientX - startX) * sx)));
@@ -128,8 +149,10 @@ export class PreviewController {
         entry.plugin.config.x = nx;
         entry.plugin.config.y = ny;
         this._positionBox(entry);
+        this._setHud(`${entry.plugin.name} · X ${nx}, Y ${ny}`);
       };
       const onUp = () => {
+        this._setHud('');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         if (this.onPluginMoved) {
@@ -147,7 +170,7 @@ export class PreviewController {
 
     // Drag corner handle to resize plugin window
     handle.addEventListener('pointerdown', (e) => {
-      if (this.locked || !this.editLayout) return;
+      if (this.locked || this.playing || !this.editLayout) return;
       e.preventDefault();
       e.stopPropagation();
       if (this.onSelectPlugin) this.onSelectPlugin(entry.plugin.id);
@@ -159,6 +182,7 @@ export class PreviewController {
       const startY = e.clientY;
       const origW = entry.plugin.config.width;
       const origH = entry.plugin.config.height;
+      this._setHud(`${entry.plugin.name} · ${origW}×${origH}`);
 
       const onMove = (ev) => {
         const nw = Math.max(100, Math.min(1920, Math.round(origW + (ev.clientX - startX) * sx)));
@@ -166,8 +190,10 @@ export class PreviewController {
         entry.plugin.config.width = nw;
         entry.plugin.config.height = nh;
         this._positionBox(entry);
+        this._setHud(`${entry.plugin.name} · ${nw}×${nh}`);
       };
       const onUp = () => {
+        this._setHud('');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         if (this.onPluginMoved) {
@@ -201,7 +227,7 @@ export class PreviewController {
     entry.box.style.width = `${cfg.width * scaleX}px`;
     entry.box.style.height = `${cfg.height * scaleY}px`;
     entry.box.style.opacity = String(cfg.opacity);
-    entry.box.classList.toggle('edit-mode', this.editLayout && !this.locked);
+    entry.box.classList.toggle('edit-mode', this.editLayout && !this.locked && !this.playing);
     entry.box.classList.toggle('selected', entry.plugin.id === this.selectedPluginId);
 
     // Scale inner iframe cleanly so plugin renders at native 1920x1080 pixel density!
@@ -253,7 +279,7 @@ export class PreviewController {
         fetch(url).then(r => {
           if (!r.ok) throw new Error('Frame unavailable');
           return r.blob();
-        })
+        }),
       ]);
       if (ticket !== this.ticket) return;
       if (bundle?.v2?.om && this.analysis) bundle.v2.om.analysis = this.analysis;
