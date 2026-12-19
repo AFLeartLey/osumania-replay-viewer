@@ -615,6 +615,17 @@ def _v1_hold(obj, state, windows, edges, cursor, drops, gaps, ticks,
                             judgement=grade, is_hold_tail=True)
 
 
+def _v2_idle_step(times: List[float]) -> int:
+    """Estimate the last idle update from the fast end of the frame distribution."""
+    # Recorded frames omit unchanged input. The median spacing therefore
+    # overestimates the update interval. Use the lower 5% of frame gaps
+    # and cap the estimate at 2 ms, even for long stretches of silence.
+    if len(times) < 100:
+        return 1
+    fast = sum(b - a <= 1 for a, b in zip(times, times[1:]))
+    return 1 if fast * 20 >= len(times) - 1 else 2
+
+
 def _v2_tail(
     obj: HitObject, state: ObjectRuntimeState, windows: HitWindows,
     edges: List[Tuple[float, bool]], cursor: int, next_time: float,
@@ -963,7 +974,14 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
         # between objects in stable traversal order, not before every hit.
         reset_keys = {(t, later_edges.get((t, col, True), 0), index)
                       for t, col, index in drops}
+        idle_step = _v2_idle_step(kf_times) if is_v2 and gaps else 1
         for start, end, col, index, stop in gaps:
+            if idle_step > 1 and end < stop:
+                # A slower update may be the first one past the head
+                # window. Never add a second idle update after expiry.
+                k = bisect.bisect_left(kf_times, end)
+                if k < len(kf_times) and kf_times[k] == end + 1 < stop:
+                    end += 1
             first = bisect.bisect_left(event_keys, (start, later_edges.get((start, col, True), 0)))
             stop_frame = later_edges.get((stop, col, False), 0) if is_v2 and stop <= end else 0
             last = bisect.bisect_left(event_keys, min((end + 1, 0), (stop, stop_frame)))

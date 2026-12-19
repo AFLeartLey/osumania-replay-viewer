@@ -115,6 +115,17 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.state_at(1140)["combo"], 1)
         self.assertEqual(result.hit_events[-1].combo, 2)
 
+    def test_v2_last_idle_check_depends_on_replay_cadence(self):
+        chart = [HitObject(0, 1, 980, 1132, True), HitObject(1, 0, 1000, 1500, True)]
+        frames = [(1000, 3), (1124, 2), (1132, 0), (1140, 1), (1500, 0)]
+        slow = [(t, 0) for t in range(700, 1000, 3)]
+        fast = [(t, 0) for t in range(900, 1000)]
+        self.assertEqual(simulate(V2, chart, slow + frames).state_at(1132)["combo"], 0)
+        self.assertEqual(simulate(V2, chart, fast + frames).state_at(1132)["combo"], 1)
+        # An update at 1131 already consumed the final idle check.
+        frames.insert(2, (1131, 2))
+        self.assertEqual(simulate(V2, chart, slow + frames).state_at(1132)["combo"], 1)
+
     def test_v2_idle_update_in_last_ms_before_regrab(self):
         chart = [HitObject(0, 0, 1000, 1500, True), HitObject(1, 1, 1060, 1060, False)]
         frames = [(1000, 1), (1030, 0), (1060, 2), (1060, 2), (1061, 3), (1500, 0)]
