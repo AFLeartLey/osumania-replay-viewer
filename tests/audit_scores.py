@@ -4,10 +4,12 @@ Deltas are simulated minus recorded. The .osr header supplies totals, not
 per-object results. Candidate events are investigation leads, never labels.
 """
 import argparse
+import hashlib
 import json
 import sys
 from collections import Counter, defaultdict
 from contextlib import ExitStack
+from datetime import datetime, timedelta
 from functools import lru_cache
 from itertools import islice
 from multiprocessing import Pool
@@ -22,6 +24,21 @@ from tests.mania_score_reference import compare_v2
 
 V2 = 1 << 29
 cached_map = lru_cache(maxsize=8)(parse_beatmap)
+
+
+def recording_year(timestamp):
+    """Replay headers are UTC. Reports group recordings by Beijing time."""
+    try:
+        return (datetime.fromisoformat(timestamp) + timedelta(hours=8)).year
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def add_charts(charts, folder):
+    for source in folder.rglob("*.osu"):
+        digest = hashlib.md5(source.read_bytes()).hexdigest()
+        if digest not in charts or not Path(charts[digest]["path"]).is_file():
+            charts[digest] = {"path": str(source.resolve())}
 
 
 def candidates(result, delta, limit):
@@ -118,6 +135,9 @@ def main():
     mode.add_argument("--all-v2", action="store_true")
     mode.add_argument("--all-v1", action="store_true")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--year", type=int, help="Recording year in Beijing time (UTC+8)")
+    parser.add_argument("--extra-charts", type=Path, action="append", default=[],
+                        help="Read additional .osu files by content hash without modifying the index")
     parser.add_argument("--compare-ppy", action="store_true",
                         help="Rescore V2 events with ppy/osu mania formulas")
     parser.add_argument("--report", type=Path, help="New local JSONL file, never overwrites")
@@ -135,8 +155,13 @@ def main():
         if entry.get("d"):
             charts.setdefault(entry["d"]["md5"], entry["d"])
     charts.update(data.get("exported_beatmaps", {}))
+    for folder in args.extra_charts:
+        if not folder.is_dir():
+            parser.error(f"Chart directory not found: {folder}")
+        add_charts(charts, folder)
     groups = defaultdict(list)
     missing = 0
+    undated = 0
     for path, entry in data["replays_files"].items():
         row = entry.get("d")
         if not row:
@@ -144,10 +169,18 @@ def main():
             continue
         if full and bool(row["mods"] & V2) != args.all_v2:
             continue
+        if args.year is not None:
+            year = recording_year(row.get("timestamp"))
+            if year is None:
+                undated += 1
+            if year != args.year:
+                continue
         chart = charts.get(row["beatmap_hash"])
         groups[row["mods_text"]].append((path, row, chart and chart["path"],
                                          args.candidates if args.report else 0, args.compare_ppy))
     print("Unclassified index entries without headers:", missing, flush=True)
+    if args.year is not None:
+        print("Undated entries excluded:", undated, flush=True)
     total = Counter()
     with ExitStack() as stack:
         report = stack.enter_context(args.report.open("x", encoding="utf-8")) if args.report else None

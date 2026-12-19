@@ -6,9 +6,25 @@ from pathlib import Path
 from unittest.mock import patch
 
 from om_renderer import osu_dir
+from tests.audit_scores import add_charts, recording_year
 
 
 class ReplayIndexTests(unittest.TestCase):
+    def test_beijing_recording_year(self):
+        self.assertEqual(recording_year("2025-12-31 15:59:59"), 2025)
+        self.assertEqual(recording_year("2025-12-31 16:00:00"), 2026)
+        self.assertEqual(recording_year("2026-12-31 16:00:00"), 2027)
+        self.assertIsNone(recording_year(""))
+
+    def test_extra_chart_uses_contents_instead_of_filename(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / ("0" * 32 + ".osu")
+            path.write_bytes(b"test chart")
+            charts = {}
+            add_charts(charts, Path(folder))
+            self.assertEqual(charts, {hashlib.md5(b"test chart").hexdigest():
+                                      {"path": str(path.resolve())}})
+
     def test_supplement_db_without_retaining_removed_maps(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
