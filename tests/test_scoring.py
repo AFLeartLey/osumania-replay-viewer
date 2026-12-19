@@ -8,7 +8,7 @@ from unittest.mock import patch
 from om_renderer.beatmap import Beatmap, HitObject, parse_beatmap
 from om_renderer.replay import ReplayData, ReplayFrame
 from om_renderer.simulator import compute_hit_windows, recorded_combo_score, simulate_replay
-from tests.audit_scores import probe_stalls
+from om_renderer.stall_probe import probe_stalls
 
 V2 = 1 << 29
 
@@ -40,6 +40,29 @@ class ScoreTests(unittest.TestCase):
                           for h in probe["hypotheses"]], [(1, 0, 0), (2, 0, 0)])
         self.assertEqual(raw.final_counts["miss"], 2)
         self.assertEqual([(f.time, f.key_mask) for f in raw.replay.frames], frames)
+
+    def test_stall_review_can_revert_and_rejects_stale_sessions(self):
+        from om_renderer.server import AppState
+        chart = [HitObject(0, 0, 1000, 1000, False)]
+        raw = simulate(V2, chart, [(950, 0), (1000, 0), (1010, 0)])
+        raw.replay.count_geki = raw.replay.max_combo = 1
+        raw.replay.score = 1_000_000
+        state = AppState({}, None, None)
+        state.raw_sim = state.sim = raw
+        state.beatmap, state.replay = raw.beatmap, raw.replay
+        with self.assertRaises(ValueError):
+            state.review_input(1, "probe")
+        self.assertEqual(state.review_input(0, "probe")["input_review"]["choice"], None)
+        self.assertIs(state.sim, raw)
+        with self.assertRaises(ValueError):
+            state.review_input(0, -1)
+        with patch("om_renderer.simulator.rosu", None):
+            selected = state.review_input(0, 0)
+        self.assertEqual(selected["replay"]["simulated_score"], 1_000_000)
+        self.assertEqual(selected["input_review"]["raw_score"], 0)
+        state.review_input(0, None)
+        self.assertIs(state.sim, raw)
+        self.assertIs(state.replay, raw.replay)
 
     @unittest.skipUnless(
         (Path(__file__).resolve().parents[1] / "build/native/release" /

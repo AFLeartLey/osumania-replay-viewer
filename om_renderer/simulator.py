@@ -736,7 +736,7 @@ def _v2_tail(
                             judgement=grade, is_hold_tail=True)
 
 
-def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
+def simulate_replay(beatmap: Beatmap, replay: ReplayData, *, calculate_pp: bool = True) -> SimulationResult:
     """Simulate an osu!mania replay against a beatmap with osu!stable accuracy."""
     mods = replay.mods
     if beatmap.mode == 0 and replay.mode == 3 and mods & (1 << 29):
@@ -1072,7 +1072,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     ss_pp = 0.0
     gradual_perf = None
     rosu_beatmap = None
-    if rosu is not None:
+    if calculate_pp and rosu is not None:
         try:
             rosu_beatmap = rosu.Beatmap(path=beatmap.path)
             if beatmap.mode == 3 and rosu_beatmap.mode == rosu.GameMode.Osu:

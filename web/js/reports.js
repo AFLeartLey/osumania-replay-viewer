@@ -69,6 +69,8 @@ export function displayReports(session) {
     ['连击段',summary],
     ['连击分',line('comboReport','连击分 ' + (max ? value + ' / ' + max + '（' + source + '）' : '--'))],
     ['获取率',line('comboReport','获取率 ' + (max ? (100 * value / max).toFixed(2) : '--') + '%')],
-    ['对账',line('comboReport', mismatch ? '模拟与回放记录有差异，连击段为模拟值。' : '判定、最大连击和分数与回放一致。'),mismatch]
+    ['对账',line('comboReport', session.input_review?.choice != null
+      ? '推测补按后三项统计吻合。原始输入仍有差异。'
+      : mismatch ? '模拟与回放记录有差异，连击段为模拟值。' : '判定、最大连击和分数与回放一致。'),mismatch]
   ]);
 }

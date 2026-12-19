@@ -25,6 +25,11 @@ export const api = {
   getRenderDevices: (refresh = false) => request(`/api/system/devices${refresh ? '?refresh=1' : ''}`),
   createDemo: () => request('/api/osu/create-demo', { method: 'POST' }),
   searchReplays: (q = '') => request(`/api/replays?q=${encodeURIComponent(q)}`),
+  reviewInput: (session_id, choice) => request('/api/session/input-review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id, choice }),
+  }),
   searchBeatmaps: (q = '', maniaOnly = true) => request(`/api/beatmaps?q=${encodeURIComponent(q)}&mania_only=${maniaOnly ? 1 : 0}`),
   loadSession: (replayPath, beatmapPath, skinId) => request('/api/session/load', {
     method: 'POST',

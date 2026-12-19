@@ -250,8 +250,67 @@ function updateClip() {
   return enabled && valid ? [a,b] : null;
 }
 
+function renderInputReview(session) {
+  const review = session?.input_review;
+  $('btnStartRender').textContent = review?.choice != null ? '渲染推测输入' : '开始渲染';
+  $('inputReview').hidden = !review?.available;
+  if (!review?.available) return;
+  const note = $('inputReviewNote');
+  const options = $('inputReviewOptions');
+  options.replaceChildren();
+  const selected = review.choice !== null;
+  const candidates = review.report?.hypotheses || [];
+  const button = (label, choice) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.textContent = label;
+    btn.disabled = review.choice === choice;
+    btn.onclick = async () => {
+      if (isRendering) return;
+      const id = currentSession.session_id;
+      options.querySelectorAll('button').forEach(el => { el.disabled = true; });
+      note.textContent = '正在复核输入帧…';
+      try {
+        const result = await api.reviewInput(id, choice);
+        if (currentSession?.session_id !== id) return;
+        if (choice === 'probe') {
+          currentSession.input_review = result.session.input_review;
+          renderInputReview(currentSession);
+          return;
+        }
+        const clip = [$('useClip').checked, $('clipStart').value, $('clipEnd').value];
+        const target = candidates[choice ?? review.choice]?.resume_ms;
+        renderSessionInfo(result.session);
+        [$('useClip').checked, $('clipStart').value, $('clipEnd').value] = clip;
+        updateClip();
+        if (target != null) player.seek(target - 1000);
+      } catch (err) {
+        renderInputReview(currentSession);
+        showToast(err.message);
+      }
+    };
+    options.appendChild(btn);
+  };
+  if (!review.report) {
+    note.textContent = '模拟判定与回放记录有差异。可检查输入空档内是否可能漏记一次短按。';
+    button('检查输入空档', 'probe');
+    return;
+  }
+  const prefix = review.report.truncated ? '已检查前 64 种情况。' : '';
+  if (!candidates.length) {
+    note.textContent = prefix + '未找到能同时复现判定、连击和总分的短按。';
+    return;
+  }
+  note.textContent = prefix + (selected
+    ? `正在使用推测输入，预览和导出均包含补按。原始模拟为 ${review.raw_score.toLocaleString()} 分。重新加载会恢复原始输入。`
+    : `发现 ${candidates.length} 种与记录吻合的补按假设，无法确认实际按键。当前使用原始输入。`);
+  button('原始输入', null);
+  candidates.forEach((h, i) => button(`第 ${h.column} 列 · ${h.resume_ms} ms`, i));
+}
+
 function renderSessionInfo(session) {
   currentSession = session;
+  renderInputReview(session);
   preview.analysis = session?.analysis;
   player.load(session);
   markers.load(session);

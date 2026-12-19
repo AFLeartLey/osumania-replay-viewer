@@ -26,6 +26,7 @@ from .replay import ReplayData, parse_replay
 from .sample_generator import create_demo_workspace
 from .simulator import SimulationResult, recorded_combo_score, simulate_replay
 from .skin import Skin
+from .stall_probe import probe_stalls, with_tap
 from .tosu_protocol import (
     build_gosumemory_payload,
     build_tosu_precise_payload,
@@ -155,6 +156,10 @@ class AppState:
         self.beatmap: Optional[Beatmap] = None
         self.replay: Optional[ReplayData] = None
         self.sim: Optional[SimulationResult] = None
+        self.raw_sim: Optional[SimulationResult] = None
+        self.stall_report = None
+        self.tap_index = None
+        self.session_id = 0
         self.analysis: Optional[Dict[str, Any]] = None
         self.skin: Optional[Skin] = None
         self.skin_id: str = "__default__"
@@ -178,6 +183,9 @@ class AppState:
             self.replay = rep
             self.beatmap = bm
             self.sim = sim
+            self.raw_sim = sim
+            self.session_id += 1
+            self.stall_report = self.tap_index = None
             self.analysis = analysis
             self.skin = skin
             self.skin_id = sid
@@ -190,6 +198,35 @@ class AppState:
                 "selected_skin": sid,
             })
 
+            return self.session_info()
+
+    def review_input(self, session_id, choice):
+        with self.lock:
+            raw = self.raw_sim
+            if raw is None or self.session_id != session_id:
+                raise ValueError("当前回放已切换。")
+            replay = raw.replay
+            if (not replay.mods & (1 << 29) or raw.beatmap.md5 != replay.beatmap_hash
+                    or raw.final_counts == replay.to_summary()["hits"]):
+                raise ValueError("仅支持谱面匹配且判定有差异的 ScoreV2 回放。")
+            if choice == "probe":
+                if self.stall_report is None:
+                    report = probe_stalls(raw, max_attempts=64)
+                    report["hypotheses"] = [h for h in report["hypotheses"]
+                                            if not h["score_delta"] and not h["combo_delta"]]
+                    self.stall_report = report
+                return self.session_info()
+            if choice is None:
+                sim = raw
+            else:
+                options = (self.stall_report or {}).get("hypotheses", [])
+                if type(choice) is not int or not 0 <= choice < len(options):
+                    raise ValueError("无效的补按候选。")
+                h = options[choice]
+                trial = with_tap(replay, h["frame_index"], h["column"])
+                sim = simulate_replay(raw.beatmap, trial)
+            self.sim, self.replay, self.tap_index = sim, sim.replay, choice
+            self._preview_renderer = self._preview_sig = None
             return self.session_info()
 
     def reload_skin(self, skin_id: str) -> None:
@@ -265,6 +302,15 @@ class AppState:
             return {"loaded": False}
         return {
             "loaded": True,
+            "session_id": self.session_id,
+            "input_review": {
+                "available": bool(self.raw_sim and self.replay.mods & (1 << 29)
+                                  and self.beatmap.md5 == self.replay.beatmap_hash
+                                  and self.raw_sim.final_counts != self.replay.to_summary()["hits"]),
+                "report": self.stall_report,
+                "choice": self.tap_index,
+                "raw_score": self.raw_sim.final_score if self.raw_sim else None,
+            },
             "beatmap": self.beatmap.to_summary(),
             "replay": {
                 **self.replay.to_summary(),
@@ -567,6 +613,18 @@ def create_app(port: int = 24050, config: Optional[ConfigManager] = None) -> Fla
             return jsonify({"ok": True, "session": session})
         except Exception as e:
             return jsonify({"error": f"加载回放/谱面失败: {e}"}), 500
+
+    @app.route("/api/session/input-review", methods=["POST"])
+    def api_review_input():
+        locked = _reject_if_rendering()
+        if locked:
+            return locked
+        body = request.get_json(silent=True) or {}
+        try:
+            session = state.review_input(body.get("session_id"), body.get("choice", "probe"))
+            return jsonify({"session": session})
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
 
     @app.route("/api/beatmap/background")
     def api_beatmap_bg():
