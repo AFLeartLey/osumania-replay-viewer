@@ -8,6 +8,7 @@ from unittest.mock import patch
 from om_renderer.beatmap import Beatmap, HitObject, parse_beatmap
 from om_renderer.replay import ReplayData, ReplayFrame
 from om_renderer.simulator import compute_hit_windows, recorded_combo_score, simulate_replay
+from tests.audit_scores import probe_stalls
 
 V2 = 1 << 29
 
@@ -25,6 +26,21 @@ def simulate(mods, objects, edges, od=7):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_stall_probe_keeps_ambiguous_taps_out_of_raw_result(self):
+        chart = [HitObject(i, i, 1000, 1000, False) for i in range(2)]
+        frames = [(950, 0), (1000, 0), (1010, 0)]
+        raw = simulate(V2, chart, frames)
+        one_hit = simulate(V2, chart, [(950, 0), (1000, 1), (1000, 0), (1010, 0)])
+        raw.replay.count_geki = raw.replay.count_miss = 1
+        raw.replay.max_combo = 1
+        raw.replay.score = one_hit.final_score
+        with patch("om_renderer.simulator.rosu", None):
+            probe = probe_stalls(raw)
+        self.assertEqual([(h["column"], h["score_delta"], h["combo_delta"])
+                          for h in probe["hypotheses"]], [(1, 0, 0), (2, 0, 0)])
+        self.assertEqual(raw.final_counts["miss"], 2)
+        self.assertEqual([(f.time, f.key_mask) for f in raw.replay.frames], frames)
+
     @unittest.skipUnless(
         (Path(__file__).resolve().parents[1] / "build/native/release" /
          ("mania-convert.exe" if sys.platform == "win32" else "mania-convert")).is_file(),

@@ -6,9 +6,11 @@ per-object results. Candidate events are investigation leads, never labels.
 import argparse
 import hashlib
 import json
+import math
 import sys
 from collections import Counter, defaultdict
 from contextlib import ExitStack
+from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import lru_cache
 from itertools import islice
@@ -18,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from om_renderer import simulator
 from om_renderer.beatmap import parse_beatmap
-from om_renderer.replay import parse_replay
+from om_renderer.replay import ReplayFrame, parse_replay
 from tests.mania_score_reference import compare_v2
 
 
@@ -71,8 +73,45 @@ def candidates(result, delta, limit):
     return [event for _, event in leads[:limit]]
 
 
+def probe_stalls(result):
+    """Try one unrecorded tap on resumption. Never change the measured result.
+
+    Enumerate by input timing alone. Keep every counts-compatible hypothesis,
+    including counterexamples whose score or maximum combo still differs.
+    """
+    replay = result.replay
+    frames = replay.frames
+    hits = replay.to_summary()["hits"]
+    gap_limit = math.ceil(2 * 1000 / 60 * result.clock_rate)
+    attempts = 0
+    hypotheses = []
+    for j in range(1, len(frames) - 1):
+        prev, current, following = frames[j - 1:j + 2]
+        gap = current.time - prev.time
+        if not gap_limit < gap <= 100 * result.clock_rate:
+            continue
+        if following.time - current.time > gap_limit:
+            continue
+        for column in range(result.beatmap.key_count):
+            bit = 1 << column
+            if (prev.key_mask | current.key_mask) & bit:
+                continue
+            # The original frame releases this hypothetical key, preserving
+            # every recorded state and timestamp, including same-ms frames.
+            down = ReplayFrame(current.time, current.key_mask | bit)
+            trial = replace(replay, frames=frames[:j] + [down] + frames[j:])
+            attempts += 1
+            simulated = simulator.simulate_replay(result.beatmap, trial)
+            if simulated.final_counts == hits:
+                hypotheses.append(dict(start_ms=prev.time, resume_ms=current.time,
+                                       frame_index=j, column=column + 1,
+                                       combo_delta=simulated.final_max_combo - replay.max_combo,
+                                       score_delta=simulated.final_score - replay.score))
+    return dict(attempts=attempts, hypotheses=hypotheses)
+
+
 def check(task):
-    path, row, map_path, limit, compare = task
+    path, row, map_path, limit, compare, *options = task
     simulator.rosu = None  # PP is unrelated to judgement / score checks.
     record = dict(path=path, beatmap_hash=row["beatmap_hash"], mods=row["mods_text"])
     if not map_path:
@@ -97,6 +136,8 @@ def check(task):
     exact = not (any(delta.values()) or combo or score)
     record.update(hits=hits, hit_delta=delta, max_combo=replay.max_combo, combo_delta=combo,
                   score=replay.score, score_delta=score, exact=exact)
+    if options and options[0] and not exact and replay.mods & V2:
+        record["stall_probe"] = probe_stalls(result)
     if compare and replay.mods & V2:
         record["reference_delta"] = {
             name: score - replay.score
@@ -119,6 +160,11 @@ def summarize(counts, record):
     counts["combo_exact"] += record["combo_delta"] == 0
     counts["score_exact"] += record["score_delta"] == 0
     counts["all_exact"] += record["exact"]
+    if "stall_probe" in record:
+        matches = sum(not (h["combo_delta"] or h["score_delta"])
+                      for h in record["stall_probe"]["hypotheses"])
+        counts["stall_hypothesis_matches"] += matches > 0
+        counts["ambiguous_stalls"] += matches > 1
     counts["abs_score_error"] += abs(record["score_delta"])
     for name, difference in record.get("reference_delta", {}).items():
         counts[name + "_exact"] += difference == 0
@@ -135,6 +181,8 @@ def main():
     mode.add_argument("--all-v2", action="store_true")
     mode.add_argument("--all-v1", action="store_true")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--probe-stalls", action="store_true",
+                        help="Test missing-tap hypotheses separately from exact V2 matches")
     parser.add_argument("--year", type=int, help="Recording year in Beijing time (UTC+8)")
     parser.add_argument("--extra-charts", type=Path, action="append", default=[],
                         help="Read additional .osu files by content hash without modifying the index")
@@ -177,7 +225,8 @@ def main():
                 continue
         chart = charts.get(row["beatmap_hash"])
         groups[row["mods_text"]].append((path, row, chart and chart["path"],
-                                         args.candidates if args.report else 0, args.compare_ppy))
+                                         args.candidates if args.report else 0, args.compare_ppy,
+                                         args.probe_stalls))
     print("Unclassified index entries without headers:", missing, flush=True)
     if args.year is not None:
         print("Undated entries excluded:", undated, flush=True)
