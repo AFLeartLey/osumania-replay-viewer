@@ -221,6 +221,12 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual([e.time for e in result.hit_events], [700, 1135, 1135, 1135])
         self.assertEqual(result.final_counts["miss"], 2)
 
+    def test_v2_blocked_head_waits_for_release_frame_within_ms(self):
+        chart = [HitObject(0, 0, 900, 980, True), HitObject(1, 0, 1000, 1250, True)]
+        result = simulate(V2, chart, [(900, 1), (1107, 1), (1107, 0)])
+        self.assertEqual([(e.object_index, e.combo) for e in result.hit_events],
+                         [(0, 1), (0, 2), (1, 0), (1, 0)])
+
     def test_v2_expired_hold_does_not_consume_future_keyup(self):
         chart = [HitObject(0, 0, 500, 500, False), HitObject(1, 0, 1000, 1100, True),
                  HitObject(2, 0, 1150, 1300, True)]

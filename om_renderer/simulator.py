@@ -765,6 +765,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     gaps = []
     ticks = []
     timed_misses = set()
+    release_delayed_heads = set()
     obj_states: Dict[int, ObjectRuntimeState] = {}
 
     objects_by_col: List[List[HitObject]] = [[] for _ in range(key_count)]
@@ -830,8 +831,14 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
                 if not is_v2:
                     timed_misses.add(obj.index)
                 if is_v2 and position:
-                    previous = obj_states[col_objs[position - 1].index]
+                    prior = col_objs[position - 1]
+                    previous = obj_states[prior.index]
                     if previous.held_until is not None:
+                        # A physical release may be on the second update at
+                        # this timestamp. The blocked head cannot expire on
+                        # the first update, before the column is available.
+                        if expired <= previous.held_until < prior.end_time + 1.5 * windows.w_100:
+                            release_delayed_heads.add(obj.index)
                         expired = max(expired, previous.held_until)
                 if is_v2:
                     # After an isolated stall, a hold still needs an idle
@@ -924,7 +931,8 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
             obj_states[ev.object_index].tail_end_time = ev.time
 
     def event_order(e):
-        rank = later_edges.get((e.time, e.column, e.is_hold_tail), 0)
+        on_release = e.is_hold_tail or e.object_index in release_delayed_heads
+        rank = later_edges.get((e.time, e.column, on_release), 0)
         return e.time, rank, e.object_index
 
     raw_events.sort(key=event_order)
