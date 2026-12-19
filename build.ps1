@@ -24,7 +24,16 @@ try {
         & $Runner -m pip install -r requirements.txt "pyinstaller==6.22.3" "pywebview==6.2.1"
         if ($LASTEXITCODE) { throw "Dependency installation failed" }
     }
+    $Converter = "$PSScriptRoot/build/native/release/mania-convert.exe"
+    if (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue) {
+        & cargo build --locked --release --manifest-path native/mania-convert/Cargo.toml --target-dir build/native
+        if ($LASTEXITCODE) { throw "Mania converter build failed" }
+    } elseif (-not (Test-Path -LiteralPath $Converter)) {
+        throw "Build mania-convert with Cargo first. See BUILD.md."
+    }
     $Options = @(
+        "--add-binary", "$Converter;.",
+        "--add-data", "$PSScriptRoot/native/mania-convert/NOTICES.txt;mania-convert-licenses",
         "--onefile", "--windowed", "--noconfirm", "--noupx", "--name", "OMReplayRenderer",
         "--specpath", "build", "--workpath", "build/pyinstaller",
         "--add-binary", "$FFmpeg;.", "--add-data", "$PSScriptRoot/web;web",

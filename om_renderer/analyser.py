@@ -143,6 +143,8 @@ def analyse_beatmap(beatmap: Beatmap, mods: int = 0) -> Dict[str, Any]:
     if rosu is not None:
         try:
             rbm = rosu.Beatmap(path=beatmap.path)
+            if beatmap.mode == 3 and rbm.mode == rosu.GameMode.Osu:
+                rbm.convert(rosu.GameMode.Mania, mods)
             diff = rosu.Difficulty(mods=mods, lazer=False)
             da = diff.calculate(rbm)
             star_rating = float(getattr(da, "stars", 0.0) or 0.0)

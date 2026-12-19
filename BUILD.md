@@ -6,6 +6,12 @@
 
 ## 从源码构建
 
+ScoreV2 的 osu!standard 转谱使用 Rust 工具 `mania-convert`。安装支持 2024 edition 的稳定版 Rust 和 Cargo 后，打包脚本会自动编译并包含该工具。直接运行 Python 源码时，可在项目根目录单独编译。原生 mania 谱面无需运行转谱工具。
+
+```powershell
+cargo build --locked --release --manifest-path native/mania-convert/Cargo.toml --target-dir build/native
+```
+
 在 Windows x64 上准备 Python 3.14 和可独立运行的静态版 `ffmpeg.exe`。脚本依次查找指定路径、仓库根目录和 PATH。首次构建需要联网安装依赖。
 
 ```powershell

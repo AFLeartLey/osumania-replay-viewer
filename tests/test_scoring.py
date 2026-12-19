@@ -1,4 +1,5 @@
 import math
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +25,25 @@ def simulate(mods, objects, edges):
 
 
 class ScoreTests(unittest.TestCase):
+    @unittest.skipUnless(
+        (Path(__file__).resolve().parents[1] / "build/native/release" /
+         ("mania-convert.exe" if sys.platform == "win32" else "mania-convert")).is_file(),
+        "Build the mania converter for the integration test",
+    )
+    def test_v2_standard_conversion_preserves_cached_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "convert.osu"
+            path.write_text("osu file format v14\n[General]\nMode:0\n[Difficulty]\nCircleSize:4\n"
+                            "OverallDifficulty:8\n[HitObjects]\n256,192,1000,1,0,0:0:0:0:\n")
+            chart = parse_beatmap(path)
+            replay = simulate(V2, [], [(1000, 8), (1050, 0)]).replay
+            result = simulate_replay(chart, replay)
+        self.assertEqual((chart.mode, chart.key_count), (0, 4))
+        self.assertEqual((result.beatmap.mode, result.beatmap.key_count), (3, 7))
+        self.assertEqual(result.beatmap.md5, chart.md5)
+        self.assertEqual(result.hit_events[0].column, 3)
+        self.assertEqual(result.final_score, 1_000_000)
+
     def test_same_time_inputs_keep_frame_order(self):
         chart = [HitObject(0, 0, 1000, 1000, False), HitObject(1, 1, 1030, 1030, False)]
         for mods in (0, V2):

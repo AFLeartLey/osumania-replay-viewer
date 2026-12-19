@@ -168,6 +168,7 @@ class AppState:
             rep = parse_replay(replay_path, parse_frames=True)
             bm = parse_beatmap(beatmap_path)
             sim = simulate_replay(bm, rep)
+            bm = sim.beatmap
             analysis = analyse_beatmap(bm, mods=rep.mods)
 
             sid = skin_id if skin_id is not None else self.cfg.get("selected_skin", "__default__")

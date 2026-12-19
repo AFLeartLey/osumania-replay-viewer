@@ -37,6 +37,7 @@ prd.md
 progress.md
 dist/
 build/
+native/mania-convert/target/
 *.spec
 logs/
 ffmpeg.exe

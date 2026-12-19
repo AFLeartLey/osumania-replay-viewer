@@ -14,7 +14,7 @@ try:
 except ImportError:
     rosu = None
 
-from .beatmap import Beatmap, HitObject
+from .beatmap import Beatmap, HitObject, convert_standard_to_mania
 from .replay import (
     ReplayData,
     clock_rate_from_mods,
@@ -725,8 +725,10 @@ def _v2_tail(
 
 def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     """Simulate an osu!mania replay against a beatmap with osu!stable accuracy."""
-    key_count = beatmap.key_count
     mods = replay.mods
+    if beatmap.mode == 0 and replay.mode == 3 and mods & (1 << 29):
+        beatmap = convert_standard_to_mania(beatmap, mods)
+    key_count = beatmap.key_count
     clock_rate = clock_rate_from_mods(mods)
     windows = compute_hit_windows(beatmap.overall_difficulty, mods)
     is_v2 = bool(mods & (1 << 29))
@@ -1060,6 +1062,8 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData) -> SimulationResult:
     if rosu is not None:
         try:
             rosu_beatmap = rosu.Beatmap(path=beatmap.path)
+            if beatmap.mode == 3 and rosu_beatmap.mode == rosu.GameMode.Osu:
+                rosu_beatmap.convert(rosu.GameMode.Mania, mods)
             diff_calc = rosu.Difficulty(mods=mods, lazer=False)
             diff_attrs = diff_calc.calculate(rosu_beatmap)
             star_rating = float(getattr(diff_attrs, "stars", 0.0) or 0.0)

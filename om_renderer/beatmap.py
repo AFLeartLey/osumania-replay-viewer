@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import dataclass, field
+import subprocess
+import sys
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -405,6 +407,10 @@ def parse_beatmap(path: str | Path, key_count_override: Optional[int] = None) ->
             )
         )
 
+    return _finish_objects(bm, objs)
+
+
+def _finish_objects(bm: Beatmap, objs: List[HitObject]) -> Beatmap:
     # Python's stable sort preserves file order within a chord. This also
     # determines which hit scores before a simultaneous hold break.
     objs.sort(key=lambda o: o.time)
@@ -422,6 +428,32 @@ def parse_beatmap(path: str | Path, key_count_override: Optional[int] = None) ->
     bm.base_bpm, bm.min_bpm, bm.max_bpm = _compute_base_bpm(bm.timing_points, bm.last_object_time)
     bm.barlines = _compute_barlines(bm.timing_points, bm.last_object_time)
     return bm
+
+
+def convert_standard_to_mania(bm: Beatmap, mods: int) -> Beatmap:
+    """Convert standard geometry without modifying the cached source map."""
+    if bm.mode != 0:
+        return bm
+    binary = "mania-convert.exe" if sys.platform == "win32" else "mania-convert"
+    root = Path(__file__).resolve().parents[1]
+    helper = Path(getattr(sys, "_MEIPASS", root / "build/native/release")) / binary
+    if not helper.is_file():
+        raise FileNotFoundError("缺少转谱工具 mania-convert，请按 BUILD.md 编译转谱工具。")
+    raw = Path(bm.path).read_bytes()
+    if hashlib.md5(raw).hexdigest() != bm.md5:
+        raise ValueError("转谱前谱面文件已更改，请重新加载。")
+    result = subprocess.run(
+        [str(helper), str(mods)], input=raw, capture_output=True, check=True,
+        timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    lines = result.stdout.splitlines()
+    keys = int(lines[0])
+    objects = []
+    for line in lines[1:]:
+        column, start, end = line.split()
+        t, tail = float(start), float(end)
+        objects.append(HitObject(len(objects), int(column), t, max(t, tail), tail != -1))
+    return _finish_objects(replace(bm, mode=3, key_count=keys, circle_size=float(keys)), objects)
 
 
 def parse_beatmap_metadata_fast(path: Path) -> Optional[Dict]:
