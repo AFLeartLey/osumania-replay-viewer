@@ -292,6 +292,13 @@ def parse_replay(path: str | Path, parse_frames: bool = True) -> ReplayData:
                 except ValueError:
                     pass
                 continue
+            # Stable's two lead-in markers normally contribute 0 then -1 ms.
+            # Some ScoreV2 streams start directly with negative-time idle
+            # input and zero Y instead. Restore the missing clock origin once,
+            # without shifting marked streams or non-negative starts.
+            if (i == 0 and mode_int == 3 and mods_int & (1 << 29)
+                    and dt < 0 and x_val == y_val == 0 and sp[3] == "0"):
+                cur_time = -1.0
             # Always accumulate time_delta BEFORE dropping (256, -500) intro-skip sentinels!
             cur_time += float(dt)
             if i < 2 and x_val == 256.0 and y_val == -500.0:
