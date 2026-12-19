@@ -301,9 +301,21 @@ function renderInputReview(session) {
     note.textContent = prefix + '未找到能同时复现判定、连击和总分的短按。';
     return;
   }
-  note.textContent = prefix + (selected
+  const prediction = review.report.prediction;
+  const verified = prediction && prediction.score === session.replay.score
+    && prediction.max_combo === session.replay.max_combo;
+  let summary = '';
+  if (verified) {
+    summary = `根据判定数和按键间隔推算出 ${prediction.score.toLocaleString()} 分、${prediction.max_combo} 连击，与记录吻合。`;
+    if (prediction.alternatives > 1) {
+      summary += `${prediction.alternatives} 种补按的逐事件计分相同，无法确定实际按键。`;
+    }
+  } else if (!review.report.truncated) {
+    summary = '仅凭判定数和按键间隔未能复现计分。下列候选已用录制总分和连击筛选。';
+  }
+  note.textContent = prefix + summary + (selected
     ? `正在使用推测输入，预览和导出均包含补按。原始模拟为 ${review.raw_score.toLocaleString()} 分。重新加载会恢复原始输入。`
-    : `发现 ${candidates.length} 种与记录吻合的补按假设，无法确认实际按键。当前使用原始输入。`);
+    : '补按仅为推测，当前使用原始输入。');
   button('原始输入', null);
   candidates.forEach((h, i) => button(`第 ${h.column} 列 · ${h.resume_ms} ms`, i));
 }
