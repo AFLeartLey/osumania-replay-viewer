@@ -147,7 +147,7 @@ def check(task):
     exact = not (any(delta.values()) or combo or score)
     record.update(hits=hits, hit_delta=delta, max_combo=replay.max_combo, combo_delta=combo,
                   score=replay.score, score_delta=score, exact=exact)
-    if options and options[0] and not exact and replay.mods & V2:
+    if options and options[0] and any(delta.values()) and replay.mods & V2:
         record["stall_probe"] = probe_stalls(result)
     if len(options) > 2 and options[2] and replay.mods & V2 and not any(delta.values()) and not combo:
         record["tail_trials"] = probe_tail_timing(result)
@@ -174,6 +174,12 @@ def summarize(counts, record):
     counts["score_exact"] += record["score_delta"] == 0
     counts["all_exact"] += record["exact"]
     if "stall_probe" in record:
+        prediction = record["stall_probe"]["prediction"]
+        counts["stall_predictions"] += prediction is not None
+        if prediction is not None:
+            counts["stall_predictions_exact"] += (
+                prediction["score"] == record["score"]
+                and prediction["max_combo"] == record["max_combo"])
         matches = sum(not (h["combo_delta"] or h["score_delta"])
                       for h in record["stall_probe"]["hypotheses"])
         counts["stall_hypothesis_matches"] += matches > 0

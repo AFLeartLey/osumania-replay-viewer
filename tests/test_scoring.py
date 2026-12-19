@@ -8,7 +8,7 @@ from unittest.mock import patch
 from om_renderer.beatmap import Beatmap, HitObject, parse_beatmap
 from om_renderer.replay import ReplayData, ReplayFrame
 from om_renderer.simulator import compute_hit_windows, recorded_combo_score, simulate_replay
-from om_renderer.stall_probe import probe_stalls
+from om_renderer.stall_probe import _press_window, predict_stalls, probe_stalls
 
 V2 = 1 << 29
 
@@ -56,6 +56,43 @@ class ScoreTests(unittest.TestCase):
                           for h in probe["hypotheses"]], [(1, 0, 0), (2, 0, 0)])
         self.assertEqual(raw.final_counts["miss"], 2)
         self.assertEqual([(f.time, f.key_mask) for f in raw.replay.frames], frames)
+        self.assertEqual(probe["prediction"], dict(score=one_hit.final_score, max_combo=1, alternatives=2))
+        raw.replay.score, raw.replay.max_combo = 42, 99
+        self.assertEqual(predict_stalls(raw)["prediction"], probe["prediction"])
+        self.assertIsNone(predict_stalls(raw, max_attempts=1)["prediction"])
+
+    def test_stall_prediction_requires_agreement_on_event_times(self):
+        # Either column produces one MAX and one miss, with the same final
+        # totals. The time of the miss differs, so there's no shared timeline.
+        raw = simulate(V2, [HitObject(0, 0, 1000, 1000, False),
+                            HitObject(1, 1, 1005, 1005, False)],
+                       [(950, 0), (1000, 0), (1010, 0)])
+        raw.replay.count_geki = raw.replay.count_miss = 1
+        report = predict_stalls(raw)
+        self.assertEqual(len(report["hypotheses"]), 2)
+        self.assertIsNone(report["prediction"])
+        # Repeat spacing may rule out one of the competing timelines.
+        with patch("om_renderer.stall_probe._press_window", side_effect=[None, [951, 1000]]):
+            resolved = predict_stalls(raw)
+        self.assertEqual(resolved["prediction"]["alternatives"], 1)
+        self.assertEqual(len(resolved["hypotheses"]), 2)
+
+    def test_stall_physical_press_must_fit_between_adjacent_presses(self):
+        self.assertEqual(_press_window([900, 1070], 80, 940, 1000), [980, 990])
+        self.assertIsNone(_press_window([900, 1059], 80, 940, 1000))
+        self.assertIsNone(_press_window([1050], 80, 970, 1000))
+        self.assertEqual(_press_window([], 0, 950, 1000), [951, 1000])
+
+    def test_stall_repeat_estimate_only_breaks_ties(self):
+        chart = [HitObject(0, 0, 1000, 1000, False)]
+        # Removing a fast tap leaves a much slower observed repeat rate.
+        frames = [(500, 1), (510, 0), (940, 0), (950, 0), (1000, 0), (1010, 0), (1040, 1)]
+        raw = simulate(V2, chart, frames)
+        raw.replay.count_geki = 1
+        report = predict_stalls(raw)
+        self.assertEqual(len(report["hypotheses"]), 1)
+        self.assertIsNone(report["hypotheses"][0]["press_window_ms"])
+        self.assertEqual(report["prediction"]["max_combo"], 1)
 
     def test_stall_review_can_revert_and_rejects_stale_sessions(self):
         from om_renderer.server import AppState
