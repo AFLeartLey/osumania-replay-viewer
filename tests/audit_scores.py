@@ -6,6 +6,7 @@ per-object results. Candidate events are investigation leads, never labels.
 import argparse
 import hashlib
 import json
+import math
 import sys
 from collections import Counter, defaultdict
 from contextlib import ExitStack
@@ -14,6 +15,7 @@ from functools import lru_cache
 from itertools import islice
 from multiprocessing import Pool
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from om_renderer import simulator
@@ -72,6 +74,48 @@ def candidates(result, delta, limit):
     return [event for _, event in leads[:limit]]
 
 
+def probe_tail_timing(result):
+    """Move one V2 tail judgement per trial, keeping ownership and grades fixed.
+
+    Run inside an audit worker only. Replay the whole combo calculation so a
+    changed break can affect subsequent chords, drops and the maximum combo.
+    """
+    trials = []
+    original = simulator._v2_tail
+    windows = result.windows
+    times = Counter(e.time for e in result.hit_events)
+    for event in result.hit_events:
+        if not event.is_hold_tail:
+            continue
+        timeout = math.ceil(event.object_time + 1.5 * windows.w_100)
+        if event.time < timeout:
+            continue
+        state = result.object_states[event.object_index]
+        if state.dropped_early and event.judgement == "50" and event.offset_ms < -windows.w_50:
+            target = event.object_time - windows.w_50
+            kind = "early_release_at_window"
+        elif event.time == timeout and times[timeout] > 1 and state.held_until == timeout:
+            target = timeout + 1
+            kind = "defer_shared_timeout"
+        else:
+            continue
+
+        def retime(obj, *args, **kwargs):
+            cursor, tail = original(obj, *args, **kwargs)
+            if obj.index == event.object_index:
+                tail.time = target
+            return cursor, tail
+
+        with patch.object(simulator, "_v2_tail", retime):
+            trial = simulator.simulate_replay(result.beatmap, result.replay, calculate_pp=False)
+        moved = trial.object_states[event.object_index]
+        trials.append(dict(kind=kind, object_index=event.object_index, before_ms=event.time,
+                           after_ms=moved.tail_end_time, score_delta=trial.final_score - result.replay.score,
+                           combo_delta=trial.final_max_combo - result.replay.max_combo,
+                           unchanged_counts=trial.final_counts == result.final_counts))
+    return trials
+
+
 def check(task):
     path, row, map_path, limit, compare, *options = task
     simulator.rosu = None  # PP is unrelated to judgement / score checks.
@@ -105,6 +149,8 @@ def check(task):
                   score=replay.score, score_delta=score, exact=exact)
     if options and options[0] and not exact and replay.mods & V2:
         record["stall_probe"] = probe_stalls(result)
+    if len(options) > 2 and options[2] and replay.mods & V2 and not any(delta.values()) and not combo:
+        record["tail_trials"] = probe_tail_timing(result)
     if compare and replay.mods & V2:
         record["reference_delta"] = {
             name: score - replay.score
@@ -152,6 +198,8 @@ def main():
                         help="Only simulate charts with a local .osu and its audio file")
     parser.add_argument("--probe-stalls", action="store_true",
                         help="Test missing-tap hypotheses separately from exact V2 matches")
+    parser.add_argument("--probe-tails", action="store_true",
+                        help="Test individual V2 tail timings on score discrepancies and matched controls")
     parser.add_argument("--year", type=int, help="Recording year in Beijing time (UTC+8)")
     parser.add_argument("--extra-charts", type=Path, action="append", default=[],
                         help="Read additional .osu files by content hash without modifying the index")
@@ -195,7 +243,7 @@ def main():
         chart = charts.get(row["beatmap_hash"])
         groups[row["mods_text"]].append((path, row, chart and chart["path"],
                                          args.candidates if args.report else 0, args.compare_ppy,
-                                         args.probe_stalls, args.local_songs))
+                                         args.probe_stalls, args.local_songs, args.probe_tails))
     print("Unclassified index entries without headers:", missing, flush=True)
     if args.year is not None:
         print("Undated entries excluded:", undated, flush=True)

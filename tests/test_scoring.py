@@ -26,6 +26,22 @@ def simulate(mods, objects, edges, od=7):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_tail_trials_do_not_change_raw_timing_or_grades(self):
+        from tests.audit_scores import probe_tail_timing
+
+        objects = [HitObject(0, 0, 1000, 1100, True),
+                   HitObject(1, 1, 1259, 1259, False),
+                   HitObject(2, 0, 2000, 2500, True)]
+        raw = simulate(V2, objects, [(1000, 1), (1250, 1), (1259, 3), (1270, 0),
+                                     (2000, 1), (2350, 0), (2375, 0), (2659, 0)])
+        trials = probe_tail_timing(raw)
+        self.assertEqual([(t["object_index"], t["before_ms"], t["after_ms"]) for t in trials],
+                         [(0, 1259, 1270), (2, 2659, 2375)])
+        self.assertTrue(all(t["unchanged_counts"] for t in trials))
+        self.assertEqual([e.time for e in raw.hit_events if e.is_hold_tail], [1259, 2659])
+        self.assertEqual(raw.object_states[0].tail_end_time, 1259)
+        self.assertEqual(raw.object_states[2].tail_end_time, 2659)
+
     def test_stall_probe_keeps_ambiguous_taps_out_of_raw_result(self):
         chart = [HitObject(i, i, 1000, 1000, False) for i in range(2)]
         frames = [(950, 0), (1000, 0), (1010, 0)]
