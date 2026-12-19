@@ -114,10 +114,15 @@ def check(task):
     path, row, map_path, limit, compare, *options = task
     simulator.rosu = None  # PP is unrelated to judgement / score checks.
     record = dict(path=path, beatmap_hash=row["beatmap_hash"], mods=row["mods_text"])
+    local_only = len(options) > 1 and options[1]
+    if local_only and (not map_path or not Path(map_path).is_file()):
+        return dict(record, skip="no_local_map")
     if not map_path:
         return dict(record, skip="map_not_indexed")
     try:
         chart = cached_map(map_path)
+        if local_only and not chart.audio_path:
+            return dict(record, skip="no_local_audio")
         replay = parse_replay(path)
     except Exception as exc:
         return dict(record, skip="unreadable", error=str(exc))
@@ -181,6 +186,8 @@ def main():
     mode.add_argument("--all-v2", action="store_true")
     mode.add_argument("--all-v1", action="store_true")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--local-songs", action="store_true",
+                        help="Only simulate charts with a local .osu and its audio file")
     parser.add_argument("--probe-stalls", action="store_true",
                         help="Test missing-tap hypotheses separately from exact V2 matches")
     parser.add_argument("--year", type=int, help="Recording year in Beijing time (UTC+8)")
@@ -226,7 +233,7 @@ def main():
         chart = charts.get(row["beatmap_hash"])
         groups[row["mods_text"]].append((path, row, chart and chart["path"],
                                          args.candidates if args.report else 0, args.compare_ppy,
-                                         args.probe_stalls))
+                                         args.probe_stalls, args.local_songs))
     print("Unclassified index entries without headers:", missing, flush=True)
     if args.year is not None:
         print("Undated entries excluded:", undated, flush=True)

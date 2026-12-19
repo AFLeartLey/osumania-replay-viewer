@@ -6,10 +6,19 @@ from pathlib import Path
 from unittest.mock import patch
 
 from om_renderer import osu_dir
-from tests.audit_scores import add_charts, recording_year
+from tests.audit_scores import add_charts, check, recording_year
 
 
 class ReplayIndexTests(unittest.TestCase):
+    def test_local_only_audit_skips_missing_audio_before_reading_input(self):
+        row = {"beatmap_hash": "missing", "mods_text": "V2"}
+        with tempfile.TemporaryDirectory() as folder, patch("tests.audit_scores.simulator.rosu", None):
+            chart = Path(folder) / "test.osu"
+            task = ("unused.osr", row, str(chart), 0, False, False, True)
+            self.assertEqual(check(task)["skip"], "no_local_map")
+            chart.write_text("[General]\nAudioFilename: missing.mp3\nMode:3\n")
+            self.assertEqual(check(task)["skip"], "no_local_audio")
+
     def test_beijing_recording_year(self):
         self.assertEqual(recording_year("2025-12-31 15:59:59"), 2025)
         self.assertEqual(recording_year("2025-12-31 16:00:00"), 2026)
