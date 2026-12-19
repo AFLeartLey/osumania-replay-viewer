@@ -12,8 +12,8 @@ from om_renderer.simulator import compute_hit_windows, recorded_combo_score, sim
 V2 = 1 << 29
 
 
-def simulate(mods, objects, edges):
-    chart = Beatmap(path="", md5="", hit_objects=objects, overall_difficulty=7)
+def simulate(mods, objects, edges, od=7):
+    chart = Beatmap(path="", md5="", hit_objects=objects, overall_difficulty=od)
     replay = ReplayData(
         path="", mode=3, game_version=0, beatmap_hash="", username="", replay_hash="",
         count_300=0, count_100=0, count_50=0, count_geki=0, count_katu=0, count_miss=0,
@@ -316,6 +316,29 @@ class ScoreTests(unittest.TestCase):
         frames = [(1000, 1), (1003, 0), (1064, 0), (1072, 1), (1200, 0)]
         tail = simulate(V2, chart, frames).hit_events[-1]
         self.assertEqual((tail.time, tail.judgement), (1200, "50"))
+
+    def test_v2_tail_opening_during_stall_follows_earlier_expiry(self):
+        chart = [HitObject(0, 1, 1000, 1000, False), HitObject(1, 0, 1000, 1230, True)]
+        frames = [(1000, 1), (1050, 0), (1060, 0), (1110, 0), (1117, 0)]
+        result = simulate(V2, chart, frames)
+        self.assertEqual([(e.time, e.judgement) for e in result.hit_events],
+                         [(1000, "300g"), (1110, "miss"), (1110, "50")])
+        self.assertEqual(result.hit_events[-1].combo, 1)
+
+    def test_v2_fractional_head_boundary_requires_an_update_at_opening(self):
+        # OD 6.5 has a 131.5 ms boundary. A frame at 1133 can still
+        # close this tail, but an update later in the window cannot.
+        chart = [HitObject(0, 0, 1000, 1264, True)]
+        for update, expected in [(1133, 1133), (1134, 1425)]:
+            frames = [(1000, 1), (1115, 0), (1127, 0), (update, 0), (1425, 0)]
+            result = simulate(V2, chart, frames, od=6.5)
+            self.assertEqual(result.hit_events[-1].time, expected)
+            self.assertEqual(result.hit_events[-1].judgement, "50")
+        # At OD 7 the 130 ms boundary is integral. A frame two ms
+        # beyond that boundary is too late at the default update rate.
+        chart = [HitObject(0, 0, 1000, 1262, True)]
+        frames = [(1000, 1), (1115, 0), (1132, 0), (1421, 0)]
+        self.assertEqual(simulate(V2, chart, frames).hit_events[-1].time, 1421)
 
     def test_v2_idle_frame_at_tail_opening_precedes_same_ms_regrab(self):
         chart = [HitObject(0, 0, 1000, 1200, True)]

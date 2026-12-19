@@ -65,6 +65,9 @@ class HitWindows:
     w_100: float
     w_50: float
     w_miss: float
+    # Idle updates can straddle a fractional boundary even though the
+    # judgement itself uses an integer window.
+    idle_50_end: int = 0
 
     def judge(self, abs_err_ms: float) -> str:
         if abs_err_ms <= self.w_max:
@@ -103,7 +106,8 @@ def compute_hit_windows(od: float, mods: int) -> HitWindows:
     # Stable leaves the earliest V2 press boundary in unscaled map time.
     # Avoid classifying OD9 as 14 ms due to 14.999999999999998.
     return HitWindows(*(math.floor(v * scale + 1e-9) for v in base[:-1]),
-                      math.floor(base[-1] if is_v2 else base[-1] * scale))
+                      math.floor(base[-1] if is_v2 else base[-1] * scale),
+                      idle_50_end=math.ceil(base[-2] * scale - 1e-9))
 
 
 # https://osu.ppy.sh/community/forums/topics/466617
@@ -697,14 +701,23 @@ def _v2_tail(
                 until = min(obj.time + windows.w_50 + 1, opening - 1)
                 if until > t:
                     gaps.append((t, until, obj.column, obj.index, min(regrab, opening)))
-                if opening <= obj.time + windows.w_50 + 1 and opening <= regrab:
+                last_idle = obj.time + windows.w_50 + 1
+                if opening <= last_idle + 1 and opening <= regrab:
                     # The first update inside the tail window can itself
                     # re-grab the hold. Only an earlier idle frame ends it,
                     # even when both frames share the same millisecond.
                     first = bisect.bisect_left(frame_times, opening)
-                    if (regrab == math.inf or frame_times[first] < regrab
-                            or (regrab, obj.column, False) in later_edges):
-                        when = opening
+                    update = frame_times[first] if first < len(frame_times) else opening
+                    if opening > last_idle:
+                        # Estimate the final update at the edge of the head
+                        # window. A late frame cannot reopen an expired hold.
+                        if update != opening or (windows.idle_50_end == windows.w_50
+                                                  and _v2_idle_step(frame_times) == 1):
+                            continue
+                    if update < regrab or (regrab, obj.column, False) in later_edges:
+                        # An isolated stall can span the opening. Judge
+                        # alongside the other objects on the resumed frame.
+                        when = min(update, timeout)
                         break
     if held:
         state.held_until = timeout
