@@ -434,6 +434,26 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(result.hit_events[-1].time, 1200)
         self.assertEqual(result.hit_events[-1].judgement, "300g")
 
+    def test_v2_repeated_stalls_expire_short_hold_before_next_chord(self):
+        # At OD 7 the head expires at 1106. The first update at 1140 is
+        # already past 1130 and inside the release window of this short LN.
+        chart = [HitObject(0, 0, 1000, 1050, True),
+                 HitObject(1, 1, 1190, 1190, False),
+                 HitObject(2, 2, 1210, 1210, False)]
+        frames = [(1025, 0), (1040, 0), (1090, 0), (1140, 0),
+                  (1190, 2), (1200, 0), (1210, 4)]
+        result = simulate(V2, chart, frames)
+        self.assertEqual([(e.time, e.combo) for e in result.hit_events],
+                         [(1140, 0), (1140, 0), (1190, 1), (1210, 2)])
+        self.assertEqual(result.final_max_combo, 2)
+
+    def test_v2_stall_sequence_does_not_bridge_a_skip(self):
+        chart = [HitObject(0, 0, 1000, 1050, True)]
+        frames = [(1025, 0), (1040, 0), (1090, 0), (1500, 0),
+                  (1550, 0), (1560, 0)]
+        result = simulate(V2, chart, frames)
+        self.assertEqual([e.time for e in result.hit_events], [1106, 1209])
+
     def test_v2_regrab_restores_idle_checks_after_early_missed_head(self):
         chart = [HitObject(0, 0, 1000, 1500, True), HitObject(1, 1, 1080, 1080, False)]
         result = simulate(V2, chart, [(850, 1), (910, 0), (980, 1), (1050, 0),

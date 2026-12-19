@@ -532,12 +532,28 @@ def _extract_key_edges(replay: ReplayData, key_count: int) -> Tuple[List[List[Tu
     return edges, intervals, times, masks
 
 
-def _frame_at_or_after(times, target, max_gap):
+def _frame_at_or_after(times, target, max_gap, stall_limit=0):
     """Use the recorded update for an automatic judgement in continuous play."""
     idx = bisect.bisect_left(times, target)
     if 0 < idx < len(times) and times[idx] - times[idx - 1] <= max_gap:
         return times[idx]
+    if stall_limit and _within_stall(times, idx, max_gap, stall_limit):
+        return times[idx]
     return target
+
+
+def _within_stall(times, idx, max_gap, stall_limit):
+    """Recognise adjacent delayed frames bounded by normal sampling on both sides."""
+    if not 1 < idx < len(times) - 1 or times[idx] - times[idx - 1] > stall_limit:
+        return False
+    first = last = idx
+    while first > 1 and max_gap < times[first - 1] - times[first - 2] <= stall_limit:
+        first -= 1
+    while last + 1 < len(times) and max_gap < times[last + 1] - times[last] <= stall_limit:
+        last += 1
+    return (1 < first < last < len(times) - 1
+            and times[first - 1] - times[first - 2] <= max_gap
+            and times[last + 1] - times[last] <= max_gap)
 
 
 def _append_hold_ticks(ticks, times, max_gap, press, obj, last_held):
@@ -790,8 +806,8 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData, *, calculate_pp: bool 
                 later_edges[kf_times[i], bit.bit_length() - 1, not (bit & kf_masks[i])] = i
                 changed ^= bit
 
-    # Allow one missing 60 Hz sample before treating the gap as sparse.
     max_gap = math.ceil(2 * 1000 / 60 * clock_rate)
+    stall_limit = math.ceil(100 * clock_rate) if is_v2 else 0
     # Match key presses/releases per column to hit objects
     raw_events: List[HitEvent] = []
     drops = []
@@ -874,13 +890,14 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData, *, calculate_pp: bool 
                             release_delayed_heads.add(obj.index)
                         expired = max(expired, previous.held_until)
                 if is_v2:
-                    # After an isolated stall, a hold still needs an idle
-                    # check. A tap can only reserve input inside its window.
+                    # A resumed frame can cross both the head expiry and
+                    # the idle check, even in a series of stalled updates.
                     k = bisect.bisect_left(kf_times, expired)
                     if (1 < k < len(kf_times) - 1
                             and (obj.is_hold or kf_times[k] <= obj.time + windows.w_50)
-                            and kf_times[k - 1] - kf_times[k - 2] <= max_gap
-                            and kf_times[k + 1] - kf_times[k] <= max_gap):
+                            and ((kf_times[k - 1] - kf_times[k - 2] <= max_gap
+                                  and kf_times[k + 1] - kf_times[k] <= max_gap)
+                                 or _within_stall(kf_times, k, max_gap, stall_limit))):
                         expired = kf_times[k]
                     if not obj.is_hold and scan < n_edges:
                         # Select the column target before expiring the tap.
@@ -888,7 +905,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData, *, calculate_pp: bool 
                         t, down = col_edges[scan]
                         if (down and t <= obj.time + windows.w_50 and t < next_time
                                 and (t, col, False) not in later_edges
-                                and t == _frame_at_or_after(kf_times, expired, max_gap)):
+                                and t == _frame_at_or_after(kf_times, expired, max_gap, stall_limit)):
                             edge_idx = scan + 1
                 st.head_missed = True
                 st.final_judgement = JUDGEMENT_MISS
@@ -959,7 +976,7 @@ def simulate_replay(beatmap: Beatmap, replay: ReplayData, *, calculate_pp: bool 
             automatic = obj_states[ev.object_index].head_missed
         if not automatic:
             continue
-        ev.time = _frame_at_or_after(kf_times, ev.time, max_gap)
+        ev.time = _frame_at_or_after(kf_times, ev.time, max_gap, stall_limit)
         if not ev.is_hold_tail:
             ev.offset_ms = ev.time - ev.object_time
         else:
