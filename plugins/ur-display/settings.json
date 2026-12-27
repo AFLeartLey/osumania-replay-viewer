@@ -1,4 +1,4 @@
 [
-  { "uniqueID": "showMeanOffset", "type": "checkbox", "title": "平均偏移", "value": true },
-  { "uniqueID": "showConverted", "type": "checkbox", "title": "换算后 UR", "value": true }
+  { "uniqueID": "showMeanOffset", "type": "checkbox", "title": "平均偏移", "labels": {"en": "Average offset", "ja": "平均判定誤差", "ko": "평균 오차"}, "value": true },
+  { "uniqueID": "showConverted", "type": "checkbox", "title": "换算后 UR", "labels": {"en": "Converted UR", "ja": "換算 UR", "ko": "환산 UR"}, "value": true }
 ]

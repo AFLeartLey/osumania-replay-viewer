@@ -1,5 +1,5 @@
 [
-  { "uniqueID": "showFcPp", "type": "checkbox", "title": "显示 FC PP", "value": true },
-  { "uniqueID": "showSsPp", "type": "checkbox", "title": "显示 SS PP", "value": true },
-  { "uniqueID": "decimals", "type": "number", "title": "小数位数", "value": 1, "min": 0, "max": 2, "step": 1 }
+  { "uniqueID": "showFcPp", "type": "checkbox", "title": "显示 FC PP", "labels": {"en": "Show FC PP", "ja": "FC PP を表示", "ko": "FC PP 표시"}, "value": true },
+  { "uniqueID": "showSsPp", "type": "checkbox", "title": "显示 SS PP", "labels": {"en": "Show SS PP", "ja": "SS PP を表示", "ko": "SS PP 표시"}, "value": true },
+  { "uniqueID": "decimals", "type": "number", "title": "小数位数", "labels": {"en": "Decimal places", "ja": "小数点以下の桁数", "ko": "소수 자릿수"}, "value": 1, "min": 0, "max": 2, "step": 1 }
 ]

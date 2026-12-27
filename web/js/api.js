@@ -1,10 +1,11 @@
+import { t as tr, language } from './i18n.js';
 /* Backend REST API client for OM Replay Renderer Console */
 
 async function request(url, opts = {}) {
   const res = await fetch(url, opts);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `请求失败 (${res.status})`);
+    throw new Error(data.error || tr('request', { code: res.status }));
   }
   return data;
 }
@@ -65,6 +66,6 @@ export const api = {
   pickPath: (mode, initialDir = '') => request('/api/system/pick-path', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode, initial_dir: initialDir }),
+    body: JSON.stringify({ mode, initial_dir: initialDir, language }),
   }),
 };

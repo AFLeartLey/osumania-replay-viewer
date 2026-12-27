@@ -812,6 +812,20 @@ def create_app(port: int = 24050, config: Optional[ConfigManager] = None) -> Fla
         body = request.get_json(force=True, silent=True) or {}
         mode = body.get("mode", "folder")  # folder | osu | osr | zip
         initial = body.get("initial_dir") or ""
+        # Localize the native picker per request, without persisting a UI preference.
+        picker = {
+            "zh": ("选择目录", "选择 .osu 谱面文件", "选择 .osr 回放文件", "选择插件压缩包 (.zip)",
+                   "osu! 谱面", "osu! 回放", "插件压缩包", "所有文件"),
+            "en": ("Choose folder", "Choose .osu beatmap", "Choose .osr replay", "Choose plugin ZIP",
+                   "osu! Beatmap", "osu! Replay", "Plugin Archive", "All Files"),
+            "ja": ("フォルダーを選択", ".osu 譜面を選択", ".osr リプレイを選択", "プラグイン ZIP を選択",
+                   "osu! 譜面", "osu! リプレイ", "プラグイン ZIP", "すべてのファイル"),
+            "ko": ("폴더 선택", ".osu 비트맵 선택", ".osr 리플레이 선택", "플러그인 ZIP 선택",
+                   "osu! 비트맵", "osu! 리플레이", "플러그인 ZIP", "모든 파일"),
+        }
+        folder, beatmap, replay, archive, osu, osr, zip_label, all_files = picker.get(
+            str(body.get("language")), picker["zh"]
+        )
         try:
             import tkinter as tk
             from tkinter import filedialog
@@ -820,24 +834,24 @@ def create_app(port: int = 24050, config: Optional[ConfigManager] = None) -> Fla
             root.withdraw()
             root.attributes("-topmost", True)
             if mode == "folder":
-                selected = filedialog.askdirectory(initialdir=initial or None, title="选择目录")
+                selected = filedialog.askdirectory(initialdir=initial or None, title=folder)
             elif mode == "osu":
                 selected = filedialog.askopenfilename(
                     initialdir=initial or None,
-                    title="选择 .osu 谱面文件",
-                    filetypes=[("osu! Beatmap", "*.osu"), ("All Files", "*.*")],
+                    title=beatmap,
+                    filetypes=[(osu, "*.osu"), (all_files, "*.*")],
                 )
             elif mode == "osr":
                 selected = filedialog.askopenfilename(
                     initialdir=initial or None,
-                    title="选择 .osr 回放文件",
-                    filetypes=[("osu! Replay", "*.osr"), ("All Files", "*.*")],
+                    title=replay,
+                    filetypes=[(osr, "*.osr"), (all_files, "*.*")],
                 )
             else:
                 selected = filedialog.askopenfilename(
                     initialdir=initial or None,
-                    title="选择插件压缩包 (.zip)",
-                    filetypes=[("Plugin Archive", "*.zip"), ("All Files", "*.*")],
+                    title=archive,
+                    filetypes=[(zip_label, "*.zip"), (all_files, "*.*")],
                 )
             root.destroy()
             return jsonify({"path": selected or ""})

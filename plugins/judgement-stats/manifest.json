@@ -1,8 +1,8 @@
 {
   "id": "judgement-stats",
-  "name": "判定统计",
+  "name": "判定统计", "names": {"en": "Judgement stats", "ja": "判定統計", "ko": "판정 통계"},
   "author": "OM Replay Renderer",
-  "description": "实时统计 300g(MAX)、300、200、100、50、Miss 数量及 MA 比值。",
+  "description": "实时统计 300g(MAX)、300、200、100、50、Miss 数量及 MA 比值。", "descriptions": {"en": "Live judgement counts from MAX to Miss and the MA ratio.", "ja": "MAX から Miss までの各判定数と MA 比をリアルタイム表示します。", "ko": "MAX부터 Miss까지의 판정 수와 MA 비율을 실시간으로 표시합니다."},
   "builtin": true,
   "order": 2,
   "default_enabled": true,

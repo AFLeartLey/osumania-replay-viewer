@@ -1,8 +1,8 @@
 {
   "id": "hit-error-scatter",
-  "name": "打击分布",
+  "name": "打击分布", "names": {"en": "Hit error scatter", "ja": "判定誤差の分布", "ko": "판정 오차 분포"},
   "author": "OM Replay Renderer",
-  "description": "以歌曲时间为横轴、打击偏移(ms)为纵轴的实时散点图，不同判定使用不同颜色。",
+  "description": "以歌曲时间为横轴、打击偏移(ms)为纵轴的实时散点图，不同判定使用不同颜色。", "descriptions": {"en": "Hit offset (ms) over time, colored by judgement.", "ja": "曲の進行に沿って判定誤差（ms）を判定別に色分けして表示します。", "ko": "시간에 따른 판정 오차(ms)를 판정별 색상으로 표시합니다."},
   "builtin": true,
   "order": 5,
   "default_enabled": true,

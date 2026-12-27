@@ -2,24 +2,24 @@
   {
     "uniqueID": "starSource",
     "type": "options",
-    "title": "星数来源",
+    "title": "星数来源", "labels": {"en": "Star rating source", "ja": "難易度の算出元", "ko": "별점 기준"},
     "value": "sunny",
     "options": [
-      { "value": "sunny", "label": "Sunny SR" },
-      { "value": "official", "label": "osu! 官方 SR" }
+      { "value": "sunny", "label": "Sunny SR", "labels": {"en": "Sunny SR", "ja": "Sunny SR", "ko": "Sunny SR"} },
+      { "value": "official", "label": "osu! 官方 SR", "labels": {"en": "Official osu! SR", "ja": "osu! 公式 SR", "ko": "osu! 공식 SR"} }
     ]
   },
   {
     "uniqueID": "barMode",
     "type": "options",
-    "title": "分项展示",
+    "title": "分项展示", "labels": {"en": "Breakdown", "ja": "内訳", "ko": "세부 항목"},
     "value": "patterns",
     "options": [
-      { "value": "patterns", "label": "键型分布 (Top 5)" },
-      { "value": "skills", "label": "六维技能评分" },
-      { "value": "both", "label": "键型 + 技能" }
+      { "value": "patterns", "label": "键型分布 (Top 5)", "labels": {"en": "Top 5 patterns", "ja": "上位5パターン", "ko": "상위 5개 패턴"} },
+      { "value": "skills", "label": "六维技能评分", "labels": {"en": "Six skill ratings", "ja": "6項目のスキル評価", "ko": "6개 스킬 평가"} },
+      { "value": "both", "label": "键型 + 技能", "labels": {"en": "Patterns and skills", "ja": "パターンとスキル", "ko": "패턴 및 스킬"} }
     ]
   },
-  { "uniqueID": "alwaysShowLnDan", "type": "checkbox", "title": "始终显示 LN 段位", "value": false },
-  { "uniqueID": "showCurve", "type": "checkbox", "title": "难度曲线", "value": true }
+  { "uniqueID": "alwaysShowLnDan", "type": "checkbox", "title": "始终显示 LN 段位", "labels": {"en": "Always show LN dan", "ja": "LN 段位を常に表示", "ko": "LN 단위 항상 표시"}, "value": false },
+  { "uniqueID": "showCurve", "type": "checkbox", "title": "难度曲线", "labels": {"en": "Difficulty graph", "ja": "難易度グラフ", "ko": "난이도 그래프"}, "value": true }
 ]

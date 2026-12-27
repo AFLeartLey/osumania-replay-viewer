@@ -1,3 +1,4 @@
+import { t as tr, pluginName } from './i18n.js';
 import { api } from './api.js';
 import { $, $$, clamp, toast } from './ui.js';
 
@@ -6,6 +7,11 @@ export class PreviewController {
     Object.assign(this, { imgEl, layerEl, wrapEl, onPluginMoved, onSelectPlugin });
     this.frames = new Map();
     new ResizeObserver(() => this._repositionAll()).observe(wrapEl);
+  }
+  localize() {
+    this.nativeKey = null;
+    if (this.lastBundle) this._native(this.lastBundle);
+    for (const { box, plugin } of this.frames.values()) box.firstChild.textContent = pluginName(plugin);
   }
   setLocked(value) {
     this.locked = value;
@@ -51,14 +57,14 @@ export class PreviewController {
       box.onclick = () => this.onSelectPlugin(id);
       layer.append(box);
     };
-    if (bundle.is_results) return add('result', '结算页', 0, 0, width, 480);
-    add('bg', '背景', 0, 0, width, 480);
+    if (bundle.is_results) return add('result', tr('results'), 0, 0, width, 480);
+    add('bg', tr('bg'), 0, 0, width, 480);
     if (left != null) {
-      add('lane', '轨道与皮肤', left * width, 0, (right - left) * width, 480);
+      add('lane', tr('lane'), left * width, 0, (right - left) * width, 480);
       // Pad the 8-unit HP strip and narrow error bar for pointer targeting.
-      if (hp) add('hp', '血条', right * width + 5, 480 - 24 - 270 - 4, 18, 278);
+      if (hp) add('hp', tr('hp'), right * width + 5, 480 - 24 - 270 - 4, 18, 278);
     }
-    if (err) add('err', '判定误差条', width / 2 - 120, 480 - 30, 240, 30);
+    if (err) add('err', tr('hitBar'), width / 2 - 120, 480 - 30, 240, 30);
   }
 
   syncPlugins(plugins) {
@@ -99,7 +105,7 @@ export class PreviewController {
 
   _createPluginBox(plugin) {
     const id = 'plugin:' + plugin.id;
-    const box = this._hit(id, plugin.name);
+    const box = this._hit(id, pluginName(plugin));
     box.classList.add('win');
     const iframe = document.createElement('iframe');
     iframe.src = `/plugins/${encodeURIComponent(plugin.id)}/index.html?om_managed=1&om_plugin_id=${encodeURIComponent(plugin.id)}`;
@@ -271,7 +277,7 @@ export class PreviewController {
       if (bundle) this._pushBundleToIframes(bundle);
     } catch (e) {
       if (ticket !== this.ticket || playing) return;
-      toast('无法加载预览画面');
+      toast(tr('previewError'));
       this.imgEl.style.display = 'none';
     }
   }

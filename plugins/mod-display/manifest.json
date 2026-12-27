@@ -1,8 +1,8 @@
 {
   "id": "mod-display",
-  "name": "Mod 显示",
+  "name": "Mod 显示", "names": {"en": "Mods", "ja": "Mod 表示", "ko": "모드 표시"},
   "author": "OM Replay Renderer",
-  "description": "显示当前使用的 Mod 列表，支持文字描述、osu!stable 默认图标与皮肤图标（缺失时自动回退至默认图标）。",
+  "description": "显示当前使用的 Mod 列表，支持文字描述、osu!stable 默认图标与皮肤图标（缺失时自动回退至默认图标）。", "descriptions": {"en": "Show active mods as text or icons. Missing skin icons use the osu!stable defaults.", "ja": "使用中の Mod を文字またはアイコンで表示します。スキンにないアイコンは osu!stable 標準のものを使います。", "ko": "적용된 모드를 글자나 아이콘으로 표시합니다. 스킨에 없는 아이콘은 osu!stable 기본 아이콘을 사용합니다."},
   "builtin": true,
   "order": 3,
   "default_enabled": true,

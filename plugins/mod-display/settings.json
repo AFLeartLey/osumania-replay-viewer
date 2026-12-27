@@ -2,15 +2,15 @@
   {
     "uniqueID": "displayMode",
     "type": "options",
-    "title": "样式",
+    "title": "样式", "labels": {"en": "Style", "ja": "スタイル", "ko": "스타일"},
     "value": "skin_icon",
     "options": [
-      { "value": "skin_icon", "label": "皮肤图标" },
-      { "value": "default_icon", "label": "默认图标" },
-      { "value": "text_short", "label": "简称" },
-      { "value": "text_full", "label": "全称" }
+      { "value": "skin_icon", "label": "皮肤图标", "labels": {"en": "Skin icons", "ja": "スキンのアイコン", "ko": "스킨 아이콘"} },
+      { "value": "default_icon", "label": "默认图标", "labels": {"en": "Default icons", "ja": "標準アイコン", "ko": "기본 아이콘"} },
+      { "value": "text_short", "label": "简称", "labels": {"en": "Abbreviations", "ja": "略称", "ko": "약칭"} },
+      { "value": "text_full", "label": "全称", "labels": {"en": "Full names", "ja": "正式名称", "ko": "전체 이름"} }
     ]
   },
-  { "uniqueID": "showNoMod", "type": "checkbox", "title": "无 Mod 显示 NM", "value": true },
-  { "uniqueID": "iconSize", "type": "number", "title": "图标尺寸", "value": 44, "min": 24, "max": 80, "step": 2 }
+  { "uniqueID": "showNoMod", "type": "checkbox", "title": "无 Mod 显示 NM", "labels": {"en": "Show NM when no mods are active", "ja": "Mod なしで NM を表示", "ko": "모드가 없으면 NM 표시"}, "value": true },
+  { "uniqueID": "iconSize", "type": "number", "title": "图标尺寸", "labels": {"en": "Icon size", "ja": "アイコンサイズ", "ko": "아이콘 크기"}, "value": 44, "min": 24, "max": 80, "step": 2 }
 ]

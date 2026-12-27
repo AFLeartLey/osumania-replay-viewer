@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 import { $, fmt, clamp, toast } from './ui.js';
 export function createPlayer(preview, st) {
   let timeline, context, gain, buffer, source, pending, playing;
@@ -18,7 +19,7 @@ export function createPlayer(preview, st) {
     $('#play').innerHTML = v
       ? '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
       : '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.500z"/></svg>';
-    $('#play').setAttribute('aria-label', v ? '暂停' : '播放');
+    $('#play').setAttribute('aria-label', v ? tr('pause') : tr('play'));
   }
   function pause() {
     generation++;
@@ -62,11 +63,11 @@ export function createPlayer(preview, st) {
       await context.resume();
     } catch (err) {
       pause();
-      toast(err.message);
+      toast(tr('audioError') + ' · ' + err.message);
       return;
     }
     if (!pending) {
-      $('#speed').title = '正在载入音乐…';
+      $('#speed').title = tr('loadingMusic');
       pending = fetch('/api/preview/music?t=' + Date.now())
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
         .then((bytes) => context.decodeAudioData(bytes))
@@ -85,7 +86,7 @@ export function createPlayer(preview, st) {
       source.connect(gain);
       source.start(origin + Math.max(0, -start / 1000 / rate), Math.max(0, start / 1000));
     }
-    $('#speed').title = buffer ? '含 Mod ' + rate.toFixed(2) + '×' : '静音查看';
+    $('#speed').title = buffer ? tr('withMods', { rate: rate.toFixed(2) }) : tr('muted');
     tick();
   }
 
@@ -106,6 +107,10 @@ export function createPlayer(preview, st) {
     if (gain) gain.gain.value = +$('#vol').value / 100;
   };
   return {
+    localize() {
+      icon(playing);
+      if (pending) $('#speed').title = buffer ? tr('withMods', { rate: rate.toFixed(2) }) : tr('muted');
+    },
     pause,
     seek,
     play,
@@ -117,7 +122,7 @@ export function createPlayer(preview, st) {
       pause();
       pending = buffer = null;
       timeline = session?.timeline;
-      $('#speed').title = '预览速度';
+      $('#speed').title = tr('speed');
     },
   };
 }

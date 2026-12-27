@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>osu!mania Replay Renderer</title>
+    <title data-i18n-text="appTitle">osu!mania Replay Renderer</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/web/styles/md3.css" />
   </head>
@@ -21,7 +21,7 @@
 
         <div class="stage-area">
           <div class="stage" id="stage">
-            <img id="frame" alt="当前预览画面" draggable="false" />
+            <img id="frame" alt="当前预览画面" data-i18n-alt="preview" draggable="false" />
             <div id="native"></div>
             <div id="hits"></div>
             <div id="guides"></div>
@@ -29,7 +29,7 @@
           </div>
         </div>
 
-        <section class="deck" id="deck" aria-label="时间轴与播放">
+        <section class="deck" id="deck" aria-label="时间轴与播放" data-i18n-aria-label="timeline">
           <div class="timeline" id="timeline">
             <canvas id="tl"></canvas>
             <div class="shade" id="shadeL"></div>
@@ -38,15 +38,15 @@
               class="grip"
               id="gripL"
               role="slider"
-              aria-label="片段起点"
-              title="拖动设定片段起点（I）"
+              aria-label="片段起点" data-i18n-aria-label="clipStart"
+              title="拖动设定片段起点（I）" data-i18n-title="dragStart"
             ></button>
             <button
               class="grip right"
               id="gripR"
               role="slider"
-              aria-label="片段终点"
-              title="拖动设定片段终点（O）"
+              aria-label="片段终点" data-i18n-aria-label="clipEnd"
+              title="拖动设定片段终点（O）" data-i18n-title="dragEnd"
             ></button>
             <div class="playhead" id="playhead"></div>
             <div class="tip" id="tip" hidden></div>
@@ -54,16 +54,16 @@
           <div class="transport">
             <div class="now"><span id="now">0:00.0</span><span class="dim" id="total"></span></div>
             <div class="keys">
-              <button class="ib" id="prevMark" title="上一处标记（[）" aria-label="上一处标记">
+              <button class="ib" id="prevMark" title="上一处标记（[）" data-i18n-title="prevTip" aria-label="上一处标记" data-i18n-aria-label="prev">
                 <svg viewBox="0 0 24 24">
                   <path d="M15 6l-6 6 6 6" />
                   <path d="M5 5v14" />
                 </svg>
               </button>
-              <button class="ib txt" id="back" title="后退 5 秒（←）">−5</button>
-              <button class="ib play" id="play" title="播放 / 暂停（空格）" aria-label="播放"></button>
-              <button class="ib txt" id="fwd" title="前进 5 秒（→）">+5</button>
-              <button class="ib" id="nextMark" title="下一处标记（]）" aria-label="下一处标记">
+              <button class="ib txt" id="back" title="后退 5 秒（←）" data-i18n-title="rewind">−5</button>
+              <button class="ib play" id="play" title="播放 / 暂停（空格）" data-i18n-title="playTip" aria-label="播放" data-i18n-aria-label="play"></button>
+              <button class="ib txt" id="fwd" title="前进 5 秒（→）" data-i18n-title="forward">+5</button>
+              <button class="ib" id="nextMark" title="下一处标记（]）" data-i18n-title="nextTip" aria-label="下一处标记" data-i18n-aria-label="next">
                 <svg viewBox="0 0 24 24">
                   <path d="M9 6l6 6-6 6" />
                   <path d="M19 5v14" />
@@ -71,7 +71,7 @@
               </button>
             </div>
             <div class="listen">
-              <select id="speed" aria-label="预览速度" title="预览速度">
+              <select id="speed" aria-label="预览速度" data-i18n-aria-label="speed" title="预览速度" data-i18n-title="speed">
                 <option value=".25">0.25×</option>
                 <option value=".5">0.5×</option>
                 <option value=".75">0.75×</option>
@@ -80,26 +80,26 @@
                 <option value="1.5">1.5×</option>
                 <option value="2">2×</option>
               </select>
-              <label class="vol" title="预览音量，不影响导出"
+              <label class="vol" title="预览音量，不影响导出" data-i18n-title="volumeTip"
                 ><svg viewBox="0 0 24 24">
                   <path d="M11 5 6 9H3v6h3l5 4z" />
                   <path d="M15.5 8.5a5 5 0 0 1 0 7" /></svg
-                ><input type="range" id="vol" min="0" max="100" value="60" aria-label="预览音量"
+                ><input type="range" id="vol" min="0" max="100" value="60" aria-label="预览音量" data-i18n-aria-label="volume"
               /></label>
             </div>
           </div>
         </section>
       </main>
 
-      <div class="split" id="split" title="拖动调整宽度，双击还原"></div>
+      <div class="split" id="split" title="拖动调整宽度，双击还原" data-i18n-title="split"></div>
 
       <aside class="panel">
         <nav class="tabs" role="tablist">
-          <button role="tab" data-tab="replays">回放</button>
-          <button role="tab" data-tab="score">成绩<i id="scoreDot" hidden></i></button>
-          <button role="tab" data-tab="look">画面</button>
-          <button role="tab" data-tab="export">导出</button>
-          <button class="ib gear" id="openSettings" title="设置" aria-label="设置">
+          <button role="tab" data-tab="replays" data-i18n-text="replays">回放</button>
+          <button role="tab" data-tab="score" data-i18n-text="score">成绩<i id="scoreDot" hidden></i></button>
+          <button role="tab" data-tab="look" data-i18n-text="look">画面</button>
+          <button role="tab" data-tab="export" data-i18n-text="export">导出</button>
+          <button class="ib gear" id="openSettings" title="设置" data-i18n-title="settings" aria-label="设置" data-i18n-aria-label="settings">
             <svg viewBox="0 0 24 24">
               <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
               <circle cx="15" cy="7" r="2" />

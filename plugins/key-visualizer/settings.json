@@ -2,40 +2,40 @@
   {
     "uniqueID": "renderMode",
     "type": "options",
-    "title": "绘制模式",
+    "title": "绘制模式", "labels": {"en": "Display mode", "ja": "表示モード", "ko": "표시 모드"},
     "value": "window",
     "options": [
-      { "value": "window", "label": "窗口模式" },
-      { "value": "on_lane", "label": "轨道模式" }
+      { "value": "window", "label": "窗口模式", "labels": {"en": "Window", "ja": "ウィンドウ", "ko": "창"} },
+      { "value": "on_lane", "label": "轨道模式", "labels": {"en": "On lanes", "ja": "レーン上", "ko": "레인 위"} }
     ]
   },
   {
     "uniqueID": "barStyle",
     "type": "options",
-    "title": "绘制样式",
+    "title": "绘制样式", "labels": {"en": "Bar style", "ja": "バーの形状", "ko": "막대 스타일"},
     "value": "filled",
     "options": [
-      { "value": "filled", "label": "实心填充" },
-      { "value": "hollow", "label": "空心长方形" }
+      { "value": "filled", "label": "实心填充", "labels": {"en": "Solid", "ja": "塗りつぶし", "ko": "채우기"} },
+      { "value": "hollow", "label": "空心长方形", "labels": {"en": "Outline", "ja": "枠線のみ", "ko": "테두리"} }
     ]
   },
-  { "uniqueID": "barWidth", "type": "number", "title": "按键条宽度 (%)", "value": 75, "min": 5, "max": 100, "step": 1 },
-  { "uniqueID": "pressThickness", "type": "number", "title": "按下标线 (px，0 关闭)", "value": 2, "min": 0, "max": 16, "step": 1 },
-  { "uniqueID": "pressOpacity", "type": "number", "title": "按下标线透明度", "value": 1, "min": 0, "max": 1, "step": 0.05 },
-  { "uniqueID": "releaseThickness", "type": "number", "title": "松开标线 (px，0 关闭)", "value": 2, "min": 0, "max": 16, "step": 1 },
-  { "uniqueID": "releaseOpacity", "type": "number", "title": "松开标线透明度", "value": 1, "min": 0, "max": 1, "step": 0.05 },
-  { "uniqueID": "hitThickness", "type": "number", "title": "判定标线 (px，0 关闭)", "value": 3, "min": 0, "max": 16, "step": 0.5 },
-  { "uniqueID": "hitOpacity", "type": "number", "title": "判定标线透明度", "value": 1, "min": 0, "max": 1, "step": 0.05 },
-  { "uniqueID": "borderWidth", "type": "number", "title": "空心边框粗细 (px)", "value": 2, "min": 1, "max": 8, "step": 1 },
+  { "uniqueID": "barWidth", "type": "number", "title": "按键条宽度 (%)", "labels": {"en": "Bar width (%)", "ja": "バーの幅 (%)", "ko": "막대 너비 (%)"}, "value": 75, "min": 5, "max": 100, "step": 1 },
+  { "uniqueID": "pressThickness", "type": "number", "title": "按下标线 (px，0 关闭)", "labels": {"en": "Press line (px, 0 to hide)", "ja": "押下線 (px、0で非表示)", "ko": "누름선 (px, 0이면 숨김)"}, "value": 2, "min": 0, "max": 16, "step": 1 },
+  { "uniqueID": "pressOpacity", "type": "number", "title": "按下标线透明度", "labels": {"en": "Press line opacity", "ja": "押下線の不透明度", "ko": "누름선 불투명도"}, "value": 1, "min": 0, "max": 1, "step": 0.05 },
+  { "uniqueID": "releaseThickness", "type": "number", "title": "松开标线 (px，0 关闭)", "labels": {"en": "Release line (px, 0 to hide)", "ja": "リリース線 (px、0で非表示)", "ko": "뗌선 (px, 0이면 숨김)"}, "value": 2, "min": 0, "max": 16, "step": 1 },
+  { "uniqueID": "releaseOpacity", "type": "number", "title": "松开标线透明度", "labels": {"en": "Release line opacity", "ja": "リリース線の不透明度", "ko": "뗌선 불투명도"}, "value": 1, "min": 0, "max": 1, "step": 0.05 },
+  { "uniqueID": "hitThickness", "type": "number", "title": "判定标线 (px，0 关闭)", "labels": {"en": "Judgement line (px, 0 to hide)", "ja": "判定線 (px、0で非表示)", "ko": "판정선 (px, 0이면 숨김)"}, "value": 3, "min": 0, "max": 16, "step": 0.5 },
+  { "uniqueID": "hitOpacity", "type": "number", "title": "判定标线透明度", "labels": {"en": "Judgement line opacity", "ja": "判定線の不透明度", "ko": "판정선 불투명도"}, "value": 1, "min": 0, "max": 1, "step": 0.05 },
+  { "uniqueID": "borderWidth", "type": "number", "title": "空心边框粗细 (px)", "labels": {"en": "Outline width (px)", "ja": "枠線の太さ (px)", "ko": "테두리 두께 (px)"}, "value": 2, "min": 1, "max": 8, "step": 1 },
   {
-    "uniqueID": "laneLayer", "type": "options", "title": "按键条图层", "value": "above",
+    "uniqueID": "laneLayer", "type": "options", "title": "按键条图层", "labels": {"en": "Bar layer", "ja": "バーの重なり順", "ko": "막대 레이어"}, "value": "above",
     "options": [
-      { "value": "above", "label": "音符上方" },
-      { "value": "below", "label": "音符下方" }
+      { "value": "above", "label": "音符上方", "labels": {"en": "Above notes", "ja": "ノーツの前面", "ko": "노트 위"} },
+      { "value": "below", "label": "音符下方", "labels": {"en": "Below notes", "ja": "ノーツの背面", "ko": "노트 아래"} }
     ]
   },
-  { "uniqueID": "laneColor", "type": "color", "title": "绘制颜色", "value": "#00E5FF" },
-  { "uniqueID": "laneOpacity", "type": "number", "title": "轨道透明度", "value": 0.45, "min": 0.05, "max": 1.0, "step": 0.05 },
-  { "uniqueID": "showHitMarkers", "type": "checkbox", "title": "显示判定标线", "value": true },
-  { "uniqueID": "scrollWindowMs", "type": "number", "title": "时间跨度 (ms)", "value": 1600, "min": 500, "max": 3500, "step": 100 }
+  { "uniqueID": "laneColor", "type": "color", "title": "绘制颜色", "labels": {"en": "Bar color", "ja": "バーの色", "ko": "막대 색상"}, "value": "#00E5FF" },
+  { "uniqueID": "laneOpacity", "type": "number", "title": "轨道透明度", "labels": {"en": "Lane opacity", "ja": "レーンの不透明度", "ko": "레인 불투명도"}, "value": 0.45, "min": 0.05, "max": 1.0, "step": 0.05 },
+  { "uniqueID": "showHitMarkers", "type": "checkbox", "title": "显示判定标线", "labels": {"en": "Show hit markers", "ja": "判定線を表示", "ko": "판정선 표시"}, "value": true },
+  { "uniqueID": "scrollWindowMs", "type": "number", "title": "时间跨度 (ms)", "labels": {"en": "Time span (ms)", "ja": "表示時間 (ms)", "ko": "표시 시간 (ms)"}, "value": 1600, "min": 500, "max": 3500, "step": 100 }
 ]

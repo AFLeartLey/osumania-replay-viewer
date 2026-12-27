@@ -1,5 +1,5 @@
 [
-  { "uniqueID": "yRangeMs", "type": "number", "title": "纵轴范围 (±ms)", "value": 150, "min": 40, "max": 220, "step": 10 },
-  { "uniqueID": "dotRadius", "type": "number", "title": "点半径", "value": 2.4, "min": 1, "max": 5, "step": 0.2 },
-  { "uniqueID": "showWindowLines", "type": "checkbox", "title": "判定参考线", "value": true }
+  { "uniqueID": "yRangeMs", "type": "number", "title": "纵轴范围 (±ms)", "labels": {"en": "Vertical range (±ms)", "ja": "縦軸の範囲 (±ms)", "ko": "세로 범위 (±ms)"}, "value": 150, "min": 40, "max": 220, "step": 10 },
+  { "uniqueID": "dotRadius", "type": "number", "title": "点半径", "labels": {"en": "Point radius", "ja": "点の半径", "ko": "점 반경"}, "value": 2.4, "min": 1, "max": 5, "step": 0.2 },
+  { "uniqueID": "showWindowLines", "type": "checkbox", "title": "判定参考线", "labels": {"en": "Judgement guides", "ja": "判定の目安線", "ko": "판정 기준선"}, "value": true }
 ]

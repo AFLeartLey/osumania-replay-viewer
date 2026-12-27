@@ -16,6 +16,8 @@ import cv2
 import numpy as np
 import websocket
 
+from .process_cleanup import cleanup, stop_process
+
 
 def _find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -180,18 +182,8 @@ class BrowserPluginCompositor:
                 pass
             self._ws = None
         if self._proc:
-            try:
-                self._proc.terminate()
-                self._proc.wait(timeout=3.0)
-            except Exception:
-                try:
-                    self._proc.kill()
-                except Exception:
-                    pass
+            stop_process(self._proc)
             self._proc = None
         if self._tmp_profile:
-            try:
-                self._tmp_profile.cleanup()
-            except Exception:
-                pass
+            cleanup(self._tmp_profile.cleanup)
             self._tmp_profile = None

@@ -1,3 +1,4 @@
+import { t as tr, pluginName, backendMessage, setLanguage, translateShell } from './i18n.js';
 import { api } from './api.js';
 import { $, $$, fill, clamp, fmt, parseTime, toast } from './ui.js';
 import { applyMd3Theme } from './theme.js';
@@ -95,7 +96,7 @@ async function run(action) {
   try {
     await action();
   } catch (err) {
-    toast(err.message);
+    toast(backendMessage(err.message));
   }
 }
 function save(values) {
@@ -146,7 +147,7 @@ function render(keep = true) {
   }
   $('#openSettings').disabled = !!st.locked;
   $('#deck').inert = !st.session || !!st.locked;
-  body.innerHTML = (st.locked ? '<p class="lockmsg">导出期间设置已锁定。</p>' : '') + ui.views[st.tab]();
+  body.innerHTML = (st.locked ? `<p class="lockmsg">${tr('locked')}</p>` : '') + ui.views[st.tab]();
   body.scrollTop = keep ? y : 0;
   body.querySelectorAll('input[type=range]').forEach(fill);
   if (!st.devices.gpu_available && $('[data-dev=gpu]')) $('[data-dev=gpu]').disabled = true;
@@ -242,7 +243,7 @@ async function openSession(path, map) {
 
 let scanTimer;
 async function scan(dir) {
-  if (!dir) throw Error('请输入 osu! 目录');
+  if (!dir) throw Error(tr('enterFolder'));
   st.scan = (await api.scanOsu(dir, !!st.ignore)).scan_status;
   cfg.osu = dir;
   close();
@@ -264,14 +265,14 @@ function pollScan() {
         return;
       }
       if (res.summary) st.summary = res.summary;
-      if (st.scan.phase === 'error') toast(st.scan.error || '扫描失败');
-      else toast('目录扫描完成');
+      if (st.scan.phase === 'error') toast(backendMessage(st.scan.error) || tr('scanFailed'));
+      else toast(tr('scanned'));
       await searchReplays();
       if (!st.session && res.session?.loaded) load(res.session);
       else render();
       if ($('#dlg').open && $('#osuDir')) ui.settings();
     } catch (err) {
-      toast(err.message);
+      toast(backendMessage(err.message));
     }
   }, 250);
 }
@@ -307,16 +308,16 @@ function pollRender() {
       st.status = await api.getRenderStatus();
       if (!st.status.rendering) {
         setRenderLocked(false);
-        if (st.status.phase === 'cancelled') toast('已取消导出');
+        if (st.status.phase === 'cancelled') toast(tr('cancelled'));
         else if (st.tab !== 'export')
           toast(
-            st.status.phase === 'done' ? '导出完成，文件位置在“导出”里' : '导出失败，请在“导出”里查看详情',
+            st.status.phase === 'done' ? tr('doneToast') : tr('failedToast'),
           );
         return;
       }
       ui.foot();
     } catch (err) {
-      toast(err.message);
+      toast(backendMessage(err.message));
     }
     pollRender();
   }, 400);
@@ -363,7 +364,7 @@ async function imported(request) {
   preview.syncPlugins(st.plugins);
   select('plugin:' + res.plugin.id);
   refresh();
-  toast('已导入 ' + res.plugin.name);
+  toast(tr('imported', { name: pluginName(res.plugin) }));
 }
 const actions = {
   back: () => {
@@ -413,7 +414,7 @@ const actions = {
     const settings = await api.stableScroll();
     await save({ speed: settings.scroll_speed, bpm: settings.scale_scroll_with_bpm });
     render();
-    toast('已应用 stable 流速 ' + cfg.speed);
+    toast(tr('synced', { n: cfg.speed }));
   },
   allon: () => bulk(true),
   alloff: () => bulk(false),
@@ -431,7 +432,7 @@ const actions = {
     st.plugins = res.plugins;
     preview.syncPlugins(st.plugins);
     actions.back();
-    toast('已删除 ' + p.name);
+    toast(tr('deleted', { name: pluginName(p) }));
   },
 };
 function setTheme(patch) {
@@ -533,11 +534,23 @@ document.addEventListener('change', (e) =>
     const t = e.target,
       d = t.dataset;
     if (t.type === 'number' && (t.value === '' || !t.checkValidity())) {
-      toast('数值无效，请检查范围和步长');
+      toast(tr('invalid'));
       render();
       return;
     }
     const v = t.type === 'checkbox' ? t.checked : ['range', 'number'].includes(t.type) ? +t.value : t.value;
+    if (t.id === 'language') {
+      const dir = $('#osuDir').value;
+      setLanguage(v);
+      player.localize();
+      preview.localize();
+      timeline.draw();
+      render();
+      ui.settings();
+      $('#osuDir').value = dir;
+      $('#language').focus({ preventScroll: true });
+      return;
+    }
     if (t.id === 'zip') {
       const file = t.files[0];
       t.value = '';
@@ -578,7 +591,7 @@ document.addEventListener('change', (e) =>
     if (d.clip) {
       const n = parseTime(v);
       if (n == null) {
-        toast('时间格式为 分:秒.毫秒，例如 1:28.384');
+        toast(tr('timeFormat'));
         t.value = fmt(st.clip[d.clip], 3);
       } else timeline.setClip(+d.clip, n);
     }
@@ -675,6 +688,7 @@ split.ondblclick = () => {
 };
 if (+localStorage.om_sidebar_width) setWidth(+localStorage.om_sidebar_width);
 
+translateShell();
 applyMd3Theme('#6750A4');
 fill($('#vol'));
 $('#app').inert = true;

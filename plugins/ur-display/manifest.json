@@ -1,8 +1,8 @@
 {
   "id": "ur-display",
-  "name": "UR 显示",
+  "name": "UR 显示", "names": {"en": "UR display", "ja": "UR 表示", "ko": "UR 표시"},
   "author": "OM Replay Renderer",
-  "description": "实时显示当前不稳定率（Unstable Rate）及平均打击偏移（ms）。",
+  "description": "实时显示当前不稳定率（Unstable Rate）及平均打击偏移（ms）。", "descriptions": {"en": "Live unstable rate and average hit offset (ms).", "ja": "UR と平均判定誤差（ms）をリアルタイム表示します。", "ko": "UR과 평균 판정 오차(ms)를 실시간으로 표시합니다."},
   "builtin": true,
   "order": 4,
   "default_enabled": true,

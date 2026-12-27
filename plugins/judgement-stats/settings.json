@@ -1,4 +1,4 @@
 [
-  { "uniqueID": "showRatio", "type": "checkbox", "title": "显示 MA 比", "value": true },
-  { "uniqueID": "compact", "type": "checkbox", "title": "双列布局", "value": false }
+  { "uniqueID": "showRatio", "type": "checkbox", "title": "显示 MA 比", "labels": {"en": "Show MA ratio", "ja": "MA 比を表示", "ko": "MA 비율 표시"}, "value": true },
+  { "uniqueID": "compact", "type": "checkbox", "title": "双列布局", "labels": {"en": "Two columns", "ja": "2列表示", "ko": "2열 표시"}, "value": false }
 ]

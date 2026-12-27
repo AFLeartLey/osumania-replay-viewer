@@ -5,11 +5,13 @@ from __future__ import annotations
 import math
 import subprocess
 from pathlib import Path
+from threading import Event
 from typing import Dict, Optional
 
 import numpy as np
 
 from .beatmap import Beatmap
+from .process_cleanup import close_pipes, stop_process
 from .replay import ReplayData
 from .simulator import JUDGEMENT_MISS, SimulationResult
 from .skin import Skin
@@ -17,7 +19,9 @@ from .skin import Skin
 SAMPLE_RATE = 44100
 
 
-def _decode_audio_to_float32(ffmpeg_path: str, audio_path: Path, extra_af: Optional[str] = None) -> Optional[np.ndarray]:
+def _decode_audio_to_float32(
+    ffmpeg_path: str, audio_path: Path, extra_af: Optional[str] = None, cancel: Optional[Event] = None,
+) -> Optional[np.ndarray]:
     """Decode any audio file (mp3/ogg/wav) to stereo float32 PCM (shape: [N, 2]) at 44100 Hz."""
     if not audio_path or not audio_path.is_file():
         return None
@@ -26,14 +30,31 @@ def _decode_audio_to_float32(ffmpeg_path: str, audio_path: Path, extra_af: Optio
         cmd.extend(["-af", extra_af])
     cmd.extend(["-f", "f32le", "-acodec", "pcm_f32le", "-ac", "2", "-ar", str(SAMPLE_RATE), "pipe:1"])
     try:
-        proc = subprocess.run(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-        if proc.returncode != 0 or not proc.stdout:
+        proc = subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            while True:
+                if cancel and cancel.is_set():
+                    raise InterruptedError()
+                try:
+                    pcm, _ = proc.communicate(timeout=.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            try:
+                stop_process(proc)
+            finally:
+                close_pipes(proc)
+        if proc.returncode != 0 or not pcm:
             return None
-        arr = np.frombuffer(proc.stdout, dtype=np.float32)
+        arr = np.frombuffer(pcm, dtype=np.float32)
         if len(arr) < 2:
             return None
         n = len(arr) // 2
         return arr[: n * 2].reshape(n, 2).copy()
+    except InterruptedError:
+        raise
     except Exception:
         return None
 
@@ -86,6 +107,7 @@ def mix_replay_audio(
     sfx_volume: float,
     enable_hitsounds: bool,
     out_wav_path: Path,
+    cancel: Optional[Event] = None,
 ) -> Path:
     """Mix beatmap audio (with DT/HT/NC rate & pitch) and hitsounds into a stereo WAV file."""
     total_samples = max(SAMPLE_RATE, int(math.ceil(total_real_sec * SAMPLE_RATE)))
@@ -107,7 +129,7 @@ def mix_replay_audio(
             af = "atempo=1.5"
         elif has_ht:
             af = "atempo=0.75"
-        music_pcm = _decode_audio_to_float32(ffmpeg_path, beatmap.audio_path, extra_af=af)
+        music_pcm = _decode_audio_to_float32(ffmpeg_path, beatmap.audio_path, extra_af=af, cancel=cancel)
         if music_pcm is not None:
             # Map t=0 in audio corresponds to map_time = 0ms -> real_time = (0 - start_map_ms) / clock_rate
             audio_offset_sec = (-start_map_ms / 1000.0) / clock_rate
@@ -135,11 +157,11 @@ def mix_replay_audio(
             if name:
                 bm_f = beatmap.folder / name
                 if bm_f.is_file():
-                    pcm = _decode_audio_to_float32(ffmpeg_path, bm_f)
+                    pcm = _decode_audio_to_float32(ffmpeg_path, bm_f, cancel=cancel)
                 if pcm is None:
                     sk_f = skin.get_hitsound_path(name)
                     if sk_f is not None:
-                        pcm = _decode_audio_to_float32(ffmpeg_path, sk_f)
+                        pcm = _decode_audio_to_float32(ffmpeg_path, sk_f, cancel=cancel)
             if pcm is None:
                 pcm = _synth_default_hitsound(fallback_kind)
             hs_cache[name] = pcm
@@ -149,6 +171,8 @@ def mix_replay_audio(
         set_names = {0: "normal", 1: "normal", 2: "soft", 3: "drum"}
 
         for ev in sim.hit_events:
+            if cancel and cancel.is_set():
+                raise InterruptedError()
             if ev.judgement == JUDGEMENT_MISS or ev.is_hold_tail:
                 continue
             real_sec = ((ev.time - start_map_ms) / 1000.0) / clock_rate

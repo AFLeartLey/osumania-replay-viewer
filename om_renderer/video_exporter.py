@@ -13,11 +13,13 @@ import math
 import os
 import queue
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -31,6 +33,7 @@ from .gpu import detect_render_devices, resolve_ffmpeg_video_args
 from .native_renderer import NativeManiaRenderer, _alpha_blit
 from .plugin_compositor import BrowserPluginCompositor
 from .plugin_manager import PluginManager
+from .process_cleanup import cleanup, close_pipes, stop_process
 from .replay import ReplayData
 from .simulator import SimulationResult
 from .skin import Skin
@@ -80,11 +83,14 @@ class VideoExporter:
 
     def _set_status(self, **kwargs: Any) -> None:
         with self._lock:
-            self.status.update(kwargs)
+            if not self._cancel_event.is_set():
+                self.status.update(kwargs)
 
     def cancel(self) -> None:
-        self._cancel_event.set()
-        self._set_status(message="正在取消渲染...")
+        with self._lock:
+            if self.status["rendering"]:
+                self._cancel_event.set()
+                self.status["message"] = "正在取消渲染..."
 
     def start(
         self,
@@ -137,8 +143,9 @@ class VideoExporter:
         clip: Optional[Tuple[int, int]],
     ) -> None:
         t0_job = time.time()
-        ffmpeg_proc: Optional[subprocess.Popen] = None
-        compositor: Optional[BrowserPluginCompositor] = None
+        partial = None
+        failure = None
+        compositor = None
 
         try:
             ffmpeg_path = find_ffmpeg(self.cfg.get("ffmpeg_path", ""))
@@ -223,8 +230,12 @@ class VideoExporter:
                 output_path=str(out_path),
             )
 
-            with tempfile.TemporaryDirectory(prefix="om_render_") as tmpdir:
+            with ExitStack() as resources:
+                tmpdir = tempfile.mkdtemp(prefix="om_render_")
+                resources.callback(cleanup, lambda: shutil.rmtree(tmpdir))
                 wav_path = Path(tmpdir) / "mixed_audio.wav"
+                if self._cancel_event.is_set():
+                    raise InterruptedError()
                 mix_replay_audio(
                     ffmpeg_path=ffmpeg_path,
                     beatmap=beatmap,
@@ -237,6 +248,7 @@ class VideoExporter:
                     sfx_volume=float(acfg.get("sfx_volume", 75)),
                     enable_hitsounds=bool(acfg.get("enable_hitsounds", True)),
                     out_wav_path=wav_path,
+                    cancel=self._cancel_event,
                 )
 
                 if self._cancel_event.is_set():
@@ -340,26 +352,61 @@ class VideoExporter:
                 ]
                 if container == "mp4":
                     cmd.extend(["-movflags", "+faststart"])
-                cmd.append(str(out_path))
-
-                ffmpeg_proc = subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-                assert ffmpeg_proc.stdin is not None
-
-                # Dedicated async FFmpeg pipe writer thread so encoding overlaps frame generation!
+                # Publish only a completed file, preserving any previous export.
+                with tempfile.NamedTemporaryFile(dir=out_path.parent, prefix=".partial-",
+                                                 suffix=f".{container}", delete=False) as staging:
+                    partial = Path(staging.name)
+                cmd.append(str(partial))
+                # A pipe left unread until the last frame can stall a verbose encoder.
+                log = resources.enter_context(tempfile.TemporaryFile())
+                ffmpeg_proc = subprocess.Popen(
+                    cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    stdin=subprocess.PIPE, stderr=log,
+                )
+                resources.callback(close_pipes, ffmpeg_proc)
                 write_queue: queue.Queue[Optional[bytes]] = queue.Queue(maxsize=16)
-                writer_err: List[BaseException] = []
+                writer_err: List[Exception] = []
+                stopping = threading.Event()
 
                 def _pipe_writer() -> None:
                     try:
-                        while True:
-                            chunk = write_queue.get()
+                        while not stopping.is_set():
+                            try:
+                                chunk = write_queue.get(timeout=.1)
+                            except queue.Empty:
+                                continue
                             if chunk is None:
-                                break
-                            ffmpeg_proc.stdin.write(chunk)  # type: ignore[union-attr]
-                    except BaseException as exc:
+                                return
+                            ffmpeg_proc.stdin.write(chunk)
+                    except Exception as exc:
                         writer_err.append(exc)
 
-                writer_thread = threading.Thread(target=_pipe_writer, daemon=True)
+                def check_writer() -> None:
+                    if self._cancel_event.is_set():
+                        raise InterruptedError()
+                    if writer_err:
+                        raise RuntimeError(f"视频管道写入异常: {writer_err[0]}")
+
+                def enqueue(chunk: Optional[bytes]) -> None:
+                    while True:
+                        check_writer()
+                        try:
+                            write_queue.put(chunk, timeout=.1)
+                            return
+                        except queue.Full:
+                            continue
+
+                writer_thread = threading.Thread(target=_pipe_writer, daemon=True, name="ffmpeg-writer")
+
+                def shutdown() -> None:
+                    # Terminating the reader releases a blocked write. Never close
+                    # stdin from this thread while the writer holds its lock.
+                    stopping.set()
+                    stop_process(ffmpeg_proc)
+                    if writer_thread.ident is not None:
+                        writer_thread.join()
+
+                resources.callback(shutdown)
                 writer_thread.start()
 
                 self._set_status(phase="rendering", message=f"渲染中 ({device_tag})")
@@ -390,8 +437,7 @@ class VideoExporter:
                             next_submit += 1
 
                         for frame_idx in range(total_frames):
-                            if self._cancel_event.is_set() or writer_err:
-                                raise InterruptedError("用户取消了渲染。" if not writer_err else str(writer_err[0]))
+                            check_writer()
 
                             map_ms, frame, is_results = pending.pop(frame_idx).result()
                             if next_submit < total_frames:
@@ -401,7 +447,7 @@ class VideoExporter:
                             if builtin_renderer is not None:
                                 builtin_renderer.composite_onto(frame, map_ms, is_results=is_results)
 
-                            write_queue.put(frame.tobytes())
+                            enqueue(frame.tobytes())
 
                             if frame_idx % 8 == 0 or frame_idx == total_frames - 1:
                                 elapsed = max(0.001, time.time() - render_t0)
@@ -424,8 +470,7 @@ class VideoExporter:
                     cached_ext_result: Optional[Tuple[np.ndarray, int, int]] = None
 
                     for frame_idx in range(total_frames):
-                        if self._cancel_event.is_set() or writer_err:
-                            raise InterruptedError("用户取消了渲染。" if not writer_err else str(writer_err[0]))
+                        check_writer()
 
                         map_ms, frame, is_results = _render_native_one(frame_idx)
                         if builtin_renderer is not None:
@@ -452,7 +497,7 @@ class VideoExporter:
                                     cached_ext_result = (ov_bgra, ox, oy)
                             _alpha_blit(frame, ov_bgra, ox, oy)
 
-                        write_queue.put(frame.tobytes())
+                        enqueue(frame.tobytes())
 
                         if frame_idx % 5 == 0 or frame_idx == total_frames - 1:
                             elapsed = max(0.001, time.time() - render_t0)
@@ -469,38 +514,44 @@ class VideoExporter:
                                 elapsed_sec=round(time.time() - t0_job, 1),
                             )
 
-                write_queue.put(None)
-                writer_thread.join(timeout=30.0)
-                if writer_err:
-                    raise RuntimeError(f"视频管道写入异常: {writer_err[0]}")
-
+                enqueue(None)
+                while writer_thread.is_alive():
+                    check_writer()
+                    writer_thread.join(.1)
+                check_writer()
                 self._set_status(phase="finalizing", message="正在封装视频...", progress=99.5)
                 ffmpeg_proc.stdin.close()
-                stderr_out = ffmpeg_proc.stderr.read().decode("utf-8", errors="replace") if ffmpeg_proc.stderr else ""
-                rc = ffmpeg_proc.wait()
-                if rc != 0:
-                    raise RuntimeError(f"FFmpeg 编码失败 (code {rc}): {stderr_out[:400]}")
-
-            self._set_status(
-                rendering=False,
-                phase="done",
-                message=f"渲染完成 ({device_tag})",
-                progress=100.0,
-                current_frame=total_frames,
-                eta_sec=0.0,
-                elapsed_sec=round(time.time() - t0_job, 1),
-                output_path=str(out_path),
-                error="",
-            )
-        except InterruptedError as e:
-            self._set_status(rendering=False, phase="cancelled", message=str(e), error="")
-        except Exception as e:
-            self._set_status(rendering=False, phase="error", message=f"渲染失败: {e}", error=str(e))
+                while ffmpeg_proc.poll() is None:
+                    if self._cancel_event.wait(.1):
+                        raise InterruptedError()
+                if ffmpeg_proc.returncode:
+                    log.seek(0)
+                    detail = log.read(1600).decode("utf-8", errors="replace")
+                    raise RuntimeError(f"FFmpeg 编码失败 (code {ffmpeg_proc.returncode}): {detail[:400]}")
+        except Exception as exc:
+            failure = exc
         finally:
             if compositor is not None:
-                compositor.close()
-            if ffmpeg_proc is not None and ffmpeg_proc.poll() is None:
                 try:
-                    ffmpeg_proc.kill()
-                except Exception:
-                    pass
+                    compositor.close()
+                except Exception as exc:
+                    failure = failure or exc
+
+        # Serialize the final cancel check and publication with cancel()/start().
+        with self._lock:
+            if not self._cancel_event.is_set() and failure is None:
+                try:
+                    partial.replace(out_path)
+                except OSError as exc:
+                    failure = exc
+                else:
+                    self.status.update(rendering=False, phase="done", message=f"渲染完成 ({device_tag})",
+                                       progress=100.0, current_frame=total_frames, eta_sec=0.0,
+                                       elapsed_sec=round(time.time() - t0_job, 1), error="")
+                    return
+            if partial is not None:
+                cleanup(lambda: partial.unlink(missing_ok=True))
+            if self._cancel_event.is_set():
+                self.status.update(rendering=False, phase="cancelled", message="用户取消了渲染。", error="")
+            else:
+                self.status.update(rendering=False, phase="error", message=f"渲染失败: {failure}", error=str(failure))

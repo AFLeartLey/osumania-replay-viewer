@@ -79,10 +79,12 @@ def _parse_settings_json(path: Path) -> List[Dict[str, Any]]:
         default_val = item.get("value") if "value" in item else item.get("default")
         normalized.append({
             "id": str(sid),
-            "title": str(item.get("title") or item.get("name") or sid),
+            "title": str(item.get("title") or item.get("label") or item.get("name") or sid),
             "type": stype,
             "value": default_val,
             "description": str(item.get("description") or ""),
+            "labels": item.get("labels") or {},
+            "descriptions": item.get("descriptions") or {},
             "options": item.get("options") or [],
             "min": item.get("min"),
             "max": item.get("max"),
@@ -130,6 +132,8 @@ class PluginManager:
             info = {
                 "id": pid,
                 "name": manifest.get("name") or meta_txt.get("name") or pid,
+                "names": manifest.get("names") or {},
+                "descriptions": manifest.get("descriptions") or {},
                 "author": manifest.get("author") or meta_txt.get("author") or "Unknown",
                 "description": manifest.get("description") or meta_txt.get("description") or "",
                 "builtin": bool(manifest.get("builtin", False)),

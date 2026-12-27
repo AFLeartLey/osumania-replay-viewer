@@ -1,7 +1,8 @@
+import { t as tr, language, pluginName } from './i18n.js';
 import { esc } from './ui.js';
 
 function setting(s, curVal) {
-  const title = esc(s.title || s.id),
+  const title = esc(s.labels?.[language] || s.title || s.id),
     id = esc(s.id),
     value = esc(curVal ?? '');
   if (s.type === 'checkbox')
@@ -9,7 +10,7 @@ function setting(s, curVal) {
   if (s.type === 'options') {
     const opts = (s.options || []).map((o) => {
       const v = o?.value ?? o;
-      return `<option value="${esc(v)}" ${String(v) === String(curVal) ? 'selected' : ''}>${esc(o?.label ?? v)}</option>`;
+      return `<option value="${esc(v)}" ${String(v) === String(curVal) ? 'selected' : ''}>${esc(o?.labels?.[language] || o?.label || v)}</option>`;
     });
     return `<label class="f"><span>${title}</span><select data-ps="${id}">${opts.join('')}</select></label>`;
   }
@@ -25,25 +26,25 @@ function setting(s, curVal) {
 }
 
 const lines = [
-  ['press', '按下'],
-  ['release', '松开'],
-  ['hit', '判定'],
+  ['press', 'press'],
+  ['release', 'release'],
+  ['hit', 'judgements'],
 ];
 const lineFields = new Set(['showHitMarkers', ...lines.flatMap(([id]) => [id + 'Thickness', id + 'Opacity'])]);
 
 function lineSettings(schema, settings) {
   const control = (id, title) => {
     const s = schema.get(id);
-    return setting(title ? { ...s, title } : s, settings[id] ?? s.value);
+    return setting(title ? { ...s, labels: null, title } : s, settings[id] ?? s.value);
   };
-  return `<section class="key-lines" aria-label="标线">
-    <div class="row-b"><strong>标线</strong>${control('showHitMarkers')}</div>
-    ${lines.map(([id, name]) => `<div class="key-line" role="group" aria-label="${name}标线">
-      <span>${name}</span>
-      ${control(id + 'Thickness', '粗细 (px)')}
-      ${control(id + 'Opacity', '透明度')}
+  return `<section class="key-lines" aria-label="${tr('lines')}">
+    <div class="row-b"><strong>${tr('lines')}</strong>${control('showHitMarkers')}</div>
+    ${lines.map(([id, name]) => `<div class="key-line" role="group" aria-label="${tr(name)} · ${tr('lines')}">
+      <span>${tr(name)}</span>
+      ${control(id + 'Thickness', tr('thickness'))}
+      ${control(id + 'Opacity', tr('opacity'))}
     </div>`).join('')}
-    <p class="hint">粗细设为 0 关闭该线，透明度 1 为完全不透明。</p>
+    <p class="hint">${tr('linesHint')}</p>
   </section>`;
 }
 
@@ -67,30 +68,32 @@ export function pluginPage(p, head) {
     const curVal = cfg.settings && s.id in cfg.settings ? cfg.settings[s.id] : s.value;
 
     fields.push(setting(s, curVal));
+    const hint = s.descriptions?.[language] || s.description;
+    if (hint) fields.push(`<p class="hint">${esc(hint)}</p>`);
   }
   const lane = isOnLane,
     c = cfg;
   return (
-    head(esc(p.name)) +
-    `<p class="dim">${esc(p.description || '')}</p><label class="f line"><span>显示</span><input class="sw" type="checkbox" data-tog="plugin:${esc(p.id)}" ${c.enabled ? 'checked' : ''}></label>
-    ${lane ? '' : `<label class="f line"><span>结算页也显示</span><input class="sw" type="checkbox" data-pc="show_on_results" ${c.show_on_results ? 'checked' : ''}></label>`}
+    head(esc(pluginName(p))) +
+    `<p class="dim">${esc(p.descriptions?.[language] || p.description || '')}</p><label class="f line"><span>${tr('show')}</span><input class="sw" type="checkbox" data-tog="plugin:${esc(p.id)}" ${c.enabled ? 'checked' : ''}></label>
+    ${lane ? '' : `<label class="f line"><span>${tr('onResults')}</span><input class="sw" type="checkbox" data-pc="show_on_results" ${c.show_on_results ? 'checked' : ''}></label>`}
 
   ${fields.join('')}
       ${
         lane
           ? ''
-          : `<label class="f"><span>不透明度<b><output>${Math.round(c.opacity * 100)}</output>%</b></span><input type="range" data-pc="opacity" min="10" max="100" value="${Math.round(c.opacity * 100)}"></label>
+          : `<label class="f"><span>${tr('windowOpacity')}<b><output>${Math.round(c.opacity * 100)}</output>%</b></span><input type="range" data-pc="opacity" min="10" max="100" value="${Math.round(c.opacity * 100)}"></label>
     <div class="g4">${[
-      ['x', '左'],
-      ['y', '上'],
-      ['width', '宽'],
-      ['height', '高'],
+      ['x', tr('left')],
+      ['y', tr('top')],
+      ['width', tr('width')],
+      ['height', tr('height')],
     ]
       .map(
         ([k, l]) =>
           `<label class="f"><span>${l}</span><input type="number" data-pc="${k}" value="${esc(c[k])}" min="${k === 'width' ? 60 : k === 'height' ? 40 : 0}" max="${k === 'width' || k === 'x' ? 1920 : 1080}"></label>`,
       )
       .join('')}</div>`
-      }${p.builtin ? '' : '<p style="margin-top:22px"><button class="btn" data-act="askdel">删除插件</button></p>'}</div>`
+      }${p.builtin ? '' : `<p style="margin-top:22px"><button class="btn" data-act="askdel">${tr('delete')}</button></p>`}</div>`
   );
 }

@@ -1,6 +1,7 @@
+import { t as tr } from './i18n.js';
 import { $, clamp, fmt, toast } from './ui.js';
 export const KINDS = [
-  ['break', '断连', '#ff8a5c'],
+  ['break', 'break', '#ff8a5c'],
   ['miss', 'MISS', '#ff4359'],
   ['50', '50', '#c58fff'],
   ['100', '100', '#56b6ff'],
@@ -30,8 +31,8 @@ export function saveMarkers() {
 export const shown = (m) => on.has(m[1]) || (m[2] && on.has('break'));
 export const tickColor = (m) => color[on.has(m[1]) ? m[1] : 'break'];
 export const label = (m) => {
-  const n = KINDS.find((k) => k[0] === m[1])?.[1] || m[1];
-  return m[2] && m[1] !== 'miss' && m[1] !== 'break' ? n + '，断连' : n;
+  const n = m[1] === 'break' ? tr('break') : KINDS.find((k) => k[0] === m[1])?.[1] || m[1];
+  return m[2] && m[1] !== 'miss' && m[1] !== 'break' ? n + ' · ' + tr('break') : n;
 };
 
 export function createTimeline(st, player, changed) {
@@ -91,7 +92,7 @@ export function createTimeline(st, player, changed) {
     g.font = '11px OMSans, sans-serif';
     g.fillStyle = v('ink2');
     g.textBaseline = 'middle';
-    if (w - x(GE) > 60) g.fillText('结算页', x(GE) + 10, 27);
+    if (w - x(GE) > g.measureText(tr('results')).width + 12) g.fillText(tr('results'), x(GE) + 10, 27);
     for (const m of [...marks].sort((a, b) => TICK[a[1]] - TICK[b[1]])) {
       g.fillStyle = tickColor(m);
       const H = 54 * (m[2] ? 1 : TICK[m[1]]);
@@ -171,16 +172,16 @@ export function createTimeline(st, player, changed) {
       near = nearby(t, r.width);
     tip.hidden = false;
     tip.textContent = near
-      ? `${fmt(near[0], 3)}  ${label(near)}，第 ${near[3]} 列`
+      ? `${fmt(near[0], 3)}  ${label(near)} · ${tr('column', { n: near[3] })}`
       : t >= GE
-        ? `${fmt(t)}  结算页`
+        ? `${fmt(t)}  ${tr('results')}`
         : fmt(t);
-    tip.style.left = clamp(e.clientX - r.left, 60, r.width - 60) + 'px';
+    tip.style.left = clamp(e.clientX - r.left, tip.offsetWidth / 2, r.width - tip.offsetWidth / 2) + 'px';
   });
   $('#timeline').onpointerleave = () => ($('#tip').hidden = true);
   const jump = (d) => {
     const m = marks;
-    if (!m.length) return toast('还没有标出判定，先在“成绩”里选择');
+    if (!m.length) return toast(tr('noMarkers'));
     const n = d > 0 ? m.find((e) => e[0] > st.t) || m[0] : m.findLast((e) => e[0] < st.t) || m.at(-1);
     seek(n[0]);
   };

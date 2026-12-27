@@ -1,8 +1,8 @@
 {
   "id": "key-visualizer",
-  "name": "按键情况绘制",
+  "name": "按键情况绘制", "names": {"en": "Key visualizer", "ja": "キー入力表示", "ko": "키 입력 시각화"},
   "author": "OM Replay Renderer",
-  "description": "参考 ManiaRTRender，实时绘制各键位按键长度、判定标记与 KPS。支持「独立窗口模式」或「直接绘制到游戏轨道上（可自定义颜色与透明度）」。",
+  "description": "参考 ManiaRTRender，实时绘制各键位按键长度、判定标记与 KPS。支持「独立窗口模式」或「直接绘制到游戏轨道上（可自定义颜色与透明度）」。", "descriptions": {"en": "Show hold times, judgements and KPS in a window or on the lanes. Inspired by ManiaRTRender.", "ja": "ManiaRTRender を参考に、押した長さ、判定、KPS を別ウィンドウまたはレーン上に表示します。", "ko": "ManiaRTRender를 참고해 키를 누른 시간, 판정과 KPS를 별도 창이나 레인에 표시합니다."},
   "builtin": true,
   "supports_on_lane": true,
   "order": 7,

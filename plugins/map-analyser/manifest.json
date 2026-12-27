@@ -1,8 +1,8 @@
 {
   "id": "map-analyser",
-  "name": "歌曲难度分析",
+  "name": "歌曲难度分析", "names": {"en": "Beatmap difficulty", "ja": "譜面難易度分析", "ko": "비트맵 난이도 분석"},
   "author": "OM Replay Renderer",
-  "description": "osumania_map_analyser",
+  "description": "osumania_map_analyser", "descriptions": {"en": "osumania_map_analyser", "ja": "osumania_map_analyser", "ko": "osumania_map_analyser"},
   "builtin": true,
   "order": 6,
   "default_enabled": true,

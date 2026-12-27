@@ -1,8 +1,8 @@
 {
   "id": "pp-counter",
-  "name": "PP 显示",
+  "name": "PP 显示", "names": {"en": "PP counter", "ja": "PP 表示", "ko": "PP 표시"},
   "author": "OM Replay Renderer",
-  "description": "实时显示当前局内可获得的 PP、FC 预测 PP 与 SS 满分 PP。",
+  "description": "实时显示当前局内可获得的 PP、FC 预测 PP 与 SS 满分 PP。", "descriptions": {"en": "Live PP and estimates for FC and SS.", "ja": "現在の PP と FC・SS 時の予測 PP を表示します。", "ko": "현재 PP와 FC 및 SS 예상 PP를 표시합니다."},
   "builtin": true,
   "order": 1,
   "default_enabled": true,
