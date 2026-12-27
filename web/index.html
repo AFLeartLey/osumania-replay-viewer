@@ -11,12 +11,60 @@
   <header class="app-bar">
     <div class="bar-left">
       <div class="brand-logo mono">OM</div>
-      <button id="btnSessionPill" type="button" class="session-pill" title="点击切换回放">
-        <span class="session-dot" id="topSessionDot"></span>
-        <span class="session-title" id="topSessionTitle">未加载回放</span>
-        <span class="session-grade mono" id="topSessionGrade" hidden>—</span>
-        <svg class="icon-sm muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
+      <div class="popover-anchor">
+        <button id="btnSessionPill" type="button" class="session-pill" title="选择回放与 osu! 目录">
+          <span class="session-dot" id="topSessionDot"></span>
+          <span class="session-title" id="topSessionTitle">未加载回放</span>
+          <span class="session-grade mono" id="topSessionGrade" hidden>—</span>
+          <svg class="icon-sm muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="replayPopover" class="popover popover-down popover-left popover-replay" hidden>
+          <details id="osuDirDetails" class="sub-collapsible">
+            <summary class="collapsible-summary">
+              <div class="collapsible-summary-left">
+                <span class="card-title-sm">osu! 目录</span>
+                <span class="card-sub mono truncate" id="osuScanSummary">未配置</span>
+              </div>
+              <span class="badge">配置</span>
+            </summary>
+            <div class="collapsible-body">
+              <div class="field-row">
+                <input type="text" id="osuDirInput" class="editable-input mono" placeholder="D:\Games\osu!" />
+                <button type="button" id="btnPickOsuDir" class="btn btn-outlined btn-sm editable-input">浏览</button>
+                <button type="button" id="btnScanOsu" class="btn btn-filled btn-sm editable-input">扫描</button>
+              </div>
+              <label class="inline-check">
+                <input type="checkbox" id="forceSongsScan" class="editable-input" /> 忽略 osu!.db 重新扫描 Songs
+              </label>
+              <div id="scanProgressBox" class="scan-progress">
+                <div class="scan-progress-top">
+                  <span id="scanProgressLabel">扫描中</span>
+                  <span class="mono" id="scanProgressPct">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" id="scanProgressFill"></div>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div class="replay-menu-body">
+            <div class="card-header" style="margin-bottom:8px;">
+              <div class="card-title-sm">回放列表</div>
+              <button type="button" id="btnManualReplay" class="btn btn-outlined btn-sm editable-input">选择 .osr</button>
+            </div>
+            <div class="field" style="margin-bottom:8px;">
+              <input type="search" id="replaySearchInput" class="editable-input" placeholder="搜索曲名、玩家、难度或 Mod..." />
+            </div>
+            <div class="filter-pills">
+              <button type="button" class="pill-btn rep-filter active" data-filter="all">全部</button>
+              <button type="button" class="pill-btn rep-filter" data-filter="matched">已匹配</button>
+              <button type="button" class="pill-btn rep-filter" data-filter="unmatched">未匹配</button>
+            </div>
+            <div id="replayList" class="scroll-list replay-scroll"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="bar-actions">
@@ -95,11 +143,7 @@
       <!-- Slim Stage Header -->
       <div class="stage-header">
         <div class="stage-header-group">
-          <div class="segmented-sm">
-            <button id="btnJumpGameplay" type="button" class="seg-btn active">游玩帧</button>
-            <button id="btnJumpResults" type="button" class="seg-btn">结果页</button>
-          </div>
-          <span class="stage-tag mono hide-xs">1920×1080 基准画布</span>
+          <span class="stage-tag mono">1920×1080 基准画布</span>
         </div>
 
         <div class="stage-header-group">
@@ -125,17 +169,20 @@
         </div>
       </div>
 
-      <!-- 16:9 Live Preview Stage -->
-      <div class="preview-stage-wrap" id="previewWrap">
-        <img id="previewImg" class="preview-img" style="display:none;" alt="" />
-        <div id="previewEmpty" class="preview-empty">
-          <div class="preview-empty-title">未加载回放</div>
-          <div class="preview-empty-sub">在右侧「回放」页签中选择回放，或直接加载测试环境</div>
-          <button id="btnEmptyDemo" type="button" class="btn btn-tonal btn-sm editable-input">加载测试环境</button>
+      <!-- 16:9 Live Preview Stage (Height-Resizable Shell) -->
+      <div class="preview-stage-shell" id="previewStageShell">
+        <div class="preview-stage-wrap" id="previewWrap">
+          <img id="previewImg" class="preview-img" style="display:none;" alt="" />
+          <div id="previewEmpty" class="preview-empty">
+            <div class="preview-empty-title">未加载回放</div>
+            <div class="preview-empty-sub">点击左上角回放菜单选择回放，或直接加载测试环境</div>
+            <button id="btnEmptyDemo" type="button" class="btn btn-tonal btn-sm editable-input">加载测试环境</button>
+          </div>
+          <div id="previewPluginLayer" class="preview-plugin-layer"></div>
+          <div id="dragCoordHud" class="drag-coord-hud mono" hidden></div>
         </div>
-        <div id="previewPluginLayer" class="preview-plugin-layer"></div>
-        <div id="dragCoordHud" class="drag-coord-hud mono" hidden></div>
       </div>
+      <div id="stageResizer" class="stage-resizer" title="拖动调节视频播放器高度 · 双击重置"><span class="resizer-pill"></span></div>
 
       <!-- Unified Timeline & Transport Deck -->
       <section class="card transport-deck">
@@ -226,7 +273,7 @@
             <div class="replay-header-main">
               <div class="replay-title-line">
                 <div class="replay-player" id="repPlayer">未选择回放</div>
-                <button id="btnInputReviewBadge" type="button" class="warn-pill" hidden>输入待复核</button>
+                <button id="btnInputReviewBadge" type="button" class="warn-pill" hidden>一致性差异</button>
               </div>
               <div class="card-sub mono" id="repSub">—</div>
             </div>
@@ -250,15 +297,13 @@
       </div>
     </section>
 
-    <!-- Right Column: Sticky 5-Tab Workflow Inspector -->
+    <div id="sidebarResizer" class="sidebar-resizer" title="拖动调节右侧栏宽度 · 双击重置"></div>
+
+    <!-- Right Column: Sticky 4-Tab Workflow Inspector -->
     <aside class="col-right editable-section">
       <nav class="tabs-wrap">
         <div class="tabs">
-          <button type="button" class="tab-btn active" data-tab="files">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-            <span>回放</span>
-          </button>
-          <button type="button" class="tab-btn" data-tab="review">
+          <button type="button" class="tab-btn active" data-tab="review">
             <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
             <span>复核</span>
           </button>
@@ -278,63 +323,27 @@
       </nav>
 
       <div class="tabs-body">
-        <!-- TAB 1: 回放 (osu! Directory & Replay Browser) -->
-        <div id="tab-files" class="tab-panel active">
-          <details id="osuDirDetails" class="card collapsible-card">
-            <summary class="collapsible-summary">
-              <div class="collapsible-summary-left">
-                <span class="card-title-sm">osu! 目录</span>
-                <span class="card-sub mono truncate" id="osuScanSummary">未配置</span>
-              </div>
-              <span class="badge">配置</span>
-            </summary>
-            <div class="collapsible-body">
-              <div class="field-row">
-                <input type="text" id="osuDirInput" class="editable-input mono" placeholder="D:\Games\osu!" />
-                <button type="button" id="btnPickOsuDir" class="btn btn-outlined btn-sm editable-input">浏览</button>
-                <button type="button" id="btnScanOsu" class="btn btn-filled btn-sm editable-input">扫描</button>
-              </div>
-              <label class="inline-check">
-                <input type="checkbox" id="forceSongsScan" class="editable-input" /> 忽略 osu!.db 重新扫描 Songs
-              </label>
-              <div id="scanProgressBox" class="scan-progress">
-                <div class="scan-progress-top">
-                  <span id="scanProgressLabel">扫描中</span>
-                  <span class="mono" id="scanProgressPct">0%</span>
-                </div>
-                <div class="progress-track">
-                  <div class="progress-fill" id="scanProgressFill"></div>
+        <!-- TAB 1: 复核 (Simulation Consistency, Judgement Locator, Patterns & Skills) -->
+        <div id="tab-review" class="tab-panel active">
+          <section class="card is-compact" id="inputReview">
+            <div class="card-header">
+              <div class="card-title">模拟一致性</div>
+              <div class="card-header-right">
+                <span class="badge" id="inputReviewStatusTag">—</span>
+                <div class="popover-anchor">
+                  <button id="btnConsistencyInfo" type="button" class="btn btn-ghost btn-info-i" title="什么是模拟一致性" aria-label="什么是模拟一致性">
+                    <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                  </button>
+                  <div id="consistencyInfoPopover" class="popover popover-down popover-info" hidden>
+                    <div class="popover-title">什么是模拟一致性？</div>
+                    <p>渲染器会根据谱面与 <code>.osr</code> 按键帧重新模拟逐事件判定、连击和总分，再与回放文件里记录的成绩逐项比对。</p>
+                    <p><b>OK</b> 表示完全一致，可直接放心预览和导出；若提示<b>发现差异</b>，通常意味着存在输入空档或漏记短按，可在此检查并决定是否使用推测补按。</p>
+                  </div>
                 </div>
               </div>
             </div>
-          </details>
-
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">回放列表</div>
-              <button type="button" id="btnManualReplay" class="btn btn-outlined btn-sm editable-input">选择 .osr</button>
-            </div>
-            <div class="field" style="margin-bottom:8px;">
-              <input type="search" id="replaySearchInput" class="editable-input" placeholder="搜索曲名、玩家、难度或 Mod..." />
-            </div>
-            <div class="filter-pills">
-              <button type="button" class="pill-btn rep-filter active" data-filter="all">全部</button>
-              <button type="button" class="pill-btn rep-filter" data-filter="matched">已匹配</button>
-              <button type="button" class="pill-btn rep-filter" data-filter="unmatched">未匹配</button>
-            </div>
-            <div id="replayList" class="scroll-list replay-scroll"></div>
-          </section>
-        </div>
-
-        <!-- TAB 2: 复核 (Input Review, Judgement Locator & Skill Bars) -->
-        <div id="tab-review" class="tab-panel">
-          <section class="card" id="inputReview">
-            <div class="card-header">
-              <div class="card-title">输入复核与对账</div>
-              <span class="badge" id="inputReviewStatusTag">待加载</span>
-            </div>
-            <div class="card-sub" id="inputReviewNote">请先加载回放以查看对账结果</div>
-            <div class="pill-actions" id="inputReviewOptions"></div>
+            <div class="card-sub" id="inputReviewNote" hidden></div>
+            <div class="pill-actions" id="inputReviewOptions" hidden></div>
           </section>
 
           <section class="card">
@@ -348,6 +357,16 @@
               <button type="button" id="earlierMarks" class="btn btn-sm btn-outlined">上一页</button>
               <span class="card-sub mono" id="markPage"></span>
               <button type="button" id="laterMarks" class="btn btn-sm btn-outlined">下一页</button>
+            </div>
+          </section>
+
+          <section class="card" id="patternCard">
+            <div class="card-header">
+              <div class="card-title">细分键型</div>
+              <span class="card-sub mono" id="patternModeTag">—</span>
+            </div>
+            <div id="patternClusters" class="pattern-chips">
+              <span class="card-sub">请先加载回放</span>
             </div>
           </section>
 

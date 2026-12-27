@@ -42,7 +42,7 @@ function switchTab(tab) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
 }
 
-const POPOVER_IDS = ['themePopover', 'toolsPopover', 'hotkeysPopover', 'markerPopover', 'mapFieldsPopover', 'replayFieldsPopover'];
+const POPOVER_IDS = ['replayPopover', 'themePopover', 'toolsPopover', 'hotkeysPopover', 'markerPopover', 'mapFieldsPopover', 'replayFieldsPopover', 'consistencyInfoPopover'];
 function closePopovers(except = null) {
   for (const id of POPOVER_IDS) {
     if (id !== except) $(id).hidden = true;
@@ -340,6 +340,7 @@ function updateClip() {
 
 function renderInputReview(session) {
   const review = session?.input_review;
+  const card = $('inputReview');
   const badge = $('btnInputReviewBadge');
   const statusTag = $('inputReviewStatusTag');
   const note = $('inputReviewNote');
@@ -349,21 +350,28 @@ function renderInputReview(session) {
   updateExportBadge();
 
   if (!session?.loaded) {
+    card.classList.add('is-compact');
     badge.hidden = true;
-    statusTag.textContent = '待加载';
+    note.hidden = true;
+    options.hidden = true;
+    statusTag.textContent = '—';
     statusTag.className = 'badge';
-    note.textContent = '请先在「回放」页签中选择回放以查看对账结果。';
     return;
   }
 
   if (!review?.available) {
+    card.classList.add('is-compact');
     badge.hidden = true;
-    statusTag.textContent = '已对账一致';
+    note.hidden = true;
+    options.hidden = true;
+    statusTag.textContent = 'OK';
     statusTag.className = 'badge badge-ok';
-    note.textContent = '模拟判定、最大连击与录制总分一致，无需补按推测。';
     return;
   }
 
+  card.classList.remove('is-compact');
+  note.hidden = false;
+  options.hidden = false;
   badge.hidden = false;
   const selected = review.choice !== null;
   statusTag.textContent = selected ? '使用推测输入' : '发现差异';
@@ -557,6 +565,7 @@ function renderReplaysList(replays) {
       if (isRendering) return;
       if (!bm) {
         appConfig.selected_replay = r.path;
+        closePopovers();
         openBeatmapModal(r.path);
         return;
       }
@@ -566,6 +575,7 @@ function renderReplaysList(replays) {
         appConfig.selected_beatmap = bm.path;
         renderSessionInfo(res.session);
         renderReplaysList(replaysCache);
+        closePopovers();
       } catch (err) {
         showToast(err.message);
       }
@@ -720,7 +730,14 @@ function wireEvents() {
   });
 
   // Top bar quick jumps & popovers
-  $('btnSessionPill').onclick = () => switchTab('files');
+  $('btnSessionPill').onclick = (e) => {
+    e.stopPropagation();
+    const pop = $('replayPopover');
+    const shouldOpen = pop.hidden;
+    closePopovers('replayPopover');
+    pop.hidden = !shouldOpen;
+    if (shouldOpen) $('replaySearchInput').focus();
+  };
   $('btnExportBadge').onclick = () => switchTab('export');
   $('btnInputReviewBadge').onclick = () => switchTab('review');
   $('btnJumpToReview').onclick = () => { closePopovers(); switchTab('review'); };
@@ -731,13 +748,14 @@ function wireEvents() {
   bindPopover('btnMarkerFilter', 'markerPopover');
   bindPopover('btnMapFields', 'mapFieldsPopover');
   bindPopover('btnReplayFields', 'replayFieldsPopover');
+  bindPopover('btnConsistencyInfo', 'consistencyInfoPopover');
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.popover') && !e.target.closest('.popover-anchor')) closePopovers();
   });
 
   $('btnShortcutOsuDir').onclick = () => {
-    closePopovers();
-    switchTab('files');
+    closePopovers('replayPopover');
+    $('replayPopover').hidden = false;
     $('osuDirDetails').open = true;
     $('osuDirInput').focus();
   };
@@ -770,21 +788,13 @@ function wireEvents() {
 
   // Stage controls
   $('previewScrubber').oninput = (e) => player.seek(Number(e.target.value));
-  $('btnJumpGameplay').onclick = () => {
-    if (!currentSession?.loaded) return;
-    const bm = currentSession.beatmap;
-    player.seek(Math.round(bm.first_object_time + (bm.last_object_time - bm.first_object_time) * 0.42));
-  };
-  $('btnJumpResults').onclick = () => {
-    if (!currentSession?.loaded) return;
-    player.seek(Math.round(currentSession.timeline.gameplay_end_ms + 1200));
-  };
   let layoutEnabled = true;
   $('btnToggleLayout').onclick = () => {
     layoutEnabled = !layoutEnabled;
     $('btnToggleLayout').classList.toggle('active', layoutEnabled);
     preview.setEditLayout(layoutEnabled);
   };
+  initLayoutResizers();
 
   // Replay filter pills
   document.querySelectorAll('.rep-filter').forEach(btn => {
@@ -842,6 +852,7 @@ function wireEvents() {
   };
 
   $('btnManualReplay').onclick = async () => {
+    closePopovers();
     const r = await api.pickPath('osr', $('osuDirInput').value);
     if (r.path) {
       appConfig.selected_replay = r.path;
@@ -1027,8 +1038,18 @@ function wireEvents() {
   };
 
   document.addEventListener('keydown', (e) => {
-    if (!currentSession?.loaded || isRendering) return;
-    if (e.target.matches('input,select,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape') {
+      closePopovers();
+      $('beatmapModal').classList.remove('open');
+      return;
+    }
+    if (!currentSession?.loaded || isRendering || document.querySelector('.modal-backdrop.open')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && t.nodeType === 1) {
+      if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+      if (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes((t.type || 'text').toLowerCase())) return;
+    }
     if (e.key === 'i' || e.key === 'I') $('btnClipIn').click();
     if (e.key === 'o' || e.key === 'O') $('btnClipOut').click();
   });
@@ -1051,6 +1072,103 @@ function wireEvents() {
   };
 }
 
+function initLayoutResizers() {
+  // Right sidebar width resizer
+  const sbResizer = $('sidebarResizer');
+  const applySidebarWidth = (w) => {
+    const maxW = Math.max(360, Math.min(720, window.innerWidth - 420));
+    const clamped = Math.max(320, Math.min(maxW, Math.round(w)));
+    document.documentElement.style.setProperty('--sidebar-w', `${clamped}px`);
+    return clamped;
+  };
+  const savedSb = Number(localStorage.getItem('om_sidebar_width'));
+  if (Number.isFinite(savedSb) && savedSb >= 320) {
+    applySidebarWidth(savedSb);
+  }
+  sbResizer.addEventListener('pointerdown', (e) => {
+    if (window.innerWidth < 1080) return;
+    e.preventDefault();
+    const sidebar = document.querySelector('.col-right');
+    const startX = e.clientX;
+    const startW = sidebar.getBoundingClientRect().width;
+    sbResizer.classList.add('dragging');
+    document.body.classList.add('is-resizing-col');
+    let latestW = startW;
+    const onMove = (ev) => {
+      latestW = applySidebarWidth(startW + (startX - ev.clientX));
+    };
+    const onUp = () => {
+      sbResizer.classList.remove('dragging');
+      document.body.classList.remove('is-resizing-col');
+      localStorage.setItem('om_sidebar_width', String(latestW));
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  sbResizer.addEventListener('dblclick', () => {
+    localStorage.removeItem('om_sidebar_width');
+    document.documentElement.style.removeProperty('--sidebar-w');
+    showToast('已重置右侧栏宽度');
+  });
+
+  // Left preview stage height resizer (keeps exact 16:9 inside shell)
+  const shell = $('previewStageShell');
+  const wrap = $('previewWrap');
+  const stResizer = $('stageResizer');
+  let customStageH = Number(localStorage.getItem('om_stage_height'));
+  if (!Number.isFinite(customStageH) || customStageH < 180) customStageH = null;
+
+  const applyStageGeometry = () => {
+    const shellW = Math.max(1, shell.clientWidth);
+    if (customStageH == null) {
+      shell.style.height = '';
+      wrap.style.width = '100%';
+      wrap.style.height = '';
+      return;
+    }
+    const maxH = Math.max(240, Math.round((shellW * 9) / 16));
+    const h = Math.max(180, Math.min(maxH, Math.round(customStageH)));
+    const w = Math.round((h * 16) / 9);
+    shell.style.height = `${h}px`;
+    wrap.style.width = `${Math.min(shellW, w)}px`;
+    wrap.style.height = `${h}px`;
+  };
+
+  applyStageGeometry();
+  new ResizeObserver(applyStageGeometry).observe(shell);
+
+  stResizer.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = shell.getBoundingClientRect().height;
+    stResizer.classList.add('dragging');
+    document.body.classList.add('is-resizing-row');
+    const onMove = (ev) => {
+      const shellW = Math.max(1, shell.clientWidth);
+      const maxH = Math.max(240, Math.round((shellW * 9) / 16));
+      customStageH = Math.max(180, Math.min(maxH, Math.round(startH + (ev.clientY - startY))));
+      applyStageGeometry();
+    };
+    const onUp = () => {
+      stResizer.classList.remove('dragging');
+      document.body.classList.remove('is-resizing-row');
+      if (customStageH != null) localStorage.setItem('om_stage_height', String(customStageH));
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  stResizer.addEventListener('dblclick', () => {
+    customStageH = null;
+    localStorage.removeItem('om_stage_height');
+    applyStageGeometry();
+    showToast('已重置播放器高度');
+  });
+}
+
 async function init() {
   wireEvents();
   try {
@@ -1069,6 +1187,8 @@ async function init() {
       $('osuScanSummary').textContent = formatOsuSummary(data.osu_summary);
       const repRes = await api.searchReplays('');
       renderReplaysList(repRes.replays);
+    } else {
+      $('osuDirDetails').open = true;
     }
     renderSessionInfo(data.session);
 

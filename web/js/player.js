@@ -1,25 +1,27 @@
 const $ = id => document.getElementById(id);
 
+function isTextInput(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const t = (el.type || 'text').toLowerCase();
+    return !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes(t);
+  }
+  return false;
+}
+
 export function createPlayer(preview, fmtTime) {
   const bar = $('previewScrubber');
   let timeline, context, gain, buffer, source, pending, playing;
   let origin, start, rate, animation, busy, generation = 0;
   const speed = () => Number($('watchSpeed').value) * (timeline?.clock_rate || 1);
 
-  function syncJumpPills(t) {
-    const g = $('btnJumpGameplay');
-    const r = $('btnJumpResults');
-    if (!g || !r) return;
-    const isResults = Boolean(timeline && t >= timeline.gameplay_end_ms);
-    g.classList.toggle('active', !isResults);
-    r.classList.toggle('active', isResults);
-  }
-
   function display(t) {
     const clamped = Math.max(+bar.min, Math.min(t, +bar.max));
     bar.value = Math.round(clamped);
     $('previewTimeLabel').textContent = fmtTime(clamped) + ' / ' + fmtTime(+bar.max);
-    syncJumpPills(clamped);
   }
 
   function pause() {
@@ -102,11 +104,18 @@ export function createPlayer(preview, fmtTime) {
 
   document.addEventListener('keydown', e => {
     if (!timeline || document.body.classList.contains('is-rendering')) return;
-    if (e.target.matches('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
-    const action = { Space: 'play', ArrowLeft: 'rewind', ArrowRight: 'forward' }[e.code];
-    if (action) {
+    if (document.querySelector('.modal-backdrop.open')) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || isTextInput(e.target)) return;
+    if (e.code === 'Space') {
+      if (e.repeat) return;
       e.preventDefault();
-      $(action).click();
+      playing ? pause() : play();
+      return;
+    }
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      if (e.target.matches('input[type="range"]') && e.target.id !== 'previewScrubber') return;
+      e.preventDefault();
+      seek(+bar.value + (e.code === 'ArrowRight' ? 5000 : -5000));
     }
   });
 

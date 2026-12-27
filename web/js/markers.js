@@ -164,7 +164,13 @@ export function createMarkers(player, fmtTime) {
   $('prevMark').onclick = () => jump(selected.findLast(e => e[0] < +bar.value - 20) || selected.at(-1));
   $('nextMark').onclick = () => jump(selected.find(e => e[0] > +bar.value + 20) || selected[0]);
   document.addEventListener('keydown', e => {
-    if (e.target.matches('input,select,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.querySelector('.modal-backdrop.open')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && t.nodeType === 1) {
+      if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+      if (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes((t.type || 'text').toLowerCase())) return;
+    }
     if (e.key === '[') $('prevMark').click();
     if (e.key === ']') $('nextMark').click();
   });

@@ -73,34 +73,75 @@ function renderSkillBars(an) {
   }
 }
 
+function renderPatternClusters(rawText, fallbackClusters) {
+  const modeEl = $('patternModeTag');
+  const box = $('patternClusters');
+  if (!modeEl || !box) return;
+  box.replaceChildren();
+
+  if (rawText) {
+    const parts = rawText.split('  /  ').map(s => s.trim()).filter(Boolean);
+    const hasMode = parts.length > 1 && /^\d+K/i.test(parts[0]);
+    modeEl.textContent = hasMode ? parts[0] : '—';
+    const items = hasMode ? parts.slice(1) : parts;
+    if (items.length) {
+      for (const item of items) {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.textContent = item;
+        box.append(chip);
+      }
+      return;
+    }
+  }
+
+  modeEl.textContent = '—';
+  const list = fallbackClusters || [];
+  if (!list.length) {
+    const empty = document.createElement('span');
+    empty.className = 'card-sub';
+    empty.textContent = '暂无键型数据';
+    box.append(empty);
+    return;
+  }
+  for (const c of list) {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = `${c.name} ${c.share}%`;
+    box.append(chip);
+  }
+}
+
 export function displayReports(session) {
   worker?.terminate();
   for (const id of ['patternReport', 'comboReport', 'mapFields', 'replayFields']) $(id).replaceChildren();
   if (!session) {
     $('patternReport').hidden = true;
     $('comboReport').hidden = true;
+    const modeEl = $('patternModeTag');
+    const patBox = $('patternClusters');
+    if (modeEl) modeEl.textContent = '—';
+    if (patBox) patBox.innerHTML = '<span class="card-sub">请先加载回放</span>';
     renderSkillBars(null);
     return;
   }
   const { beatmap: bm, replay: rep, analysis: an, timeline } = session;
   const skills = Object.entries(an.skills || {}).map(([k, v]) => k + ' ' + v).join(' · ');
-  const patterns = line('patternReport', '正在分析键型…');
   const mapChips = $('bmChips').children;
   fields('mapFields', [
     ...['键数', '段位', 'Sunny', 'SR', 'OD', 'BPM', 'RC/LN'].map((name, i) => [name, mapChips[i]]),
-    ['细分键型', patterns],
     ['密度', line('patternReport', 'NPS 均值 ' + an.avg_nps + ' · 峰值 ' + an.peak_nps + ' · LN ' + an.ln_ratio + '%')],
     ['技能估算', line('patternReport', '综合 ' + an.overall + ' · ' + skills), false],
     ['变速点', line('patternReport', 'SV ' + an.sv_count + ' · BPM ' + an.bpm_min + ' – ' + an.bpm_max), false],
   ], $('patternReport'));
   renderSkillBars(an);
 
-  const fallback = () => {
-    patterns.textContent = (an.pattern_clusters || []).map(c => c.name + ' ' + c.share + '%').join(' · ') || '暂无键型数据';
-  };
+  const patBox = $('patternClusters');
+  if (patBox) patBox.innerHTML = '<span class="card-sub">正在分析键型…</span>';
+  const fallback = () => renderPatternClusters('', an.pattern_clusters || []);
   worker = new Worker(new URL('./pattern-worker.js', import.meta.url), { type: 'module' });
   worker.onmessage = e => {
-    if (e.data) patterns.textContent = e.data;
+    if (e.data) renderPatternClusters(e.data, an.pattern_clusters || []);
     else fallback();
   };
   worker.onerror = fallback;
