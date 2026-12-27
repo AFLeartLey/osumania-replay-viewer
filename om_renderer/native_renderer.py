@@ -843,12 +843,15 @@ class NativeManiaRenderer:
             cb = int(hex_color[4:6], 16)
         except Exception:
             cr, cg, cb = 0, 229, 255
-        show_markers = bool(cfg.get("show_hit_markers", True))
+        hit = _key_edge_px(cfg.get("hit_thickness", 3), self.H / 1080)
+        hit_alpha = cfg.get("hit_opacity", 1)
         bar_style = str(cfg.get("bar_style", "filled")).lower()
         bw = max(1, int(round(float(cfg.get("border_width", 2)) * (self.H / 1080.0))))
         width = min(100, max(5, float(cfg.get("bar_width", 75)))) / 100
         press = _key_edge_px(cfg.get("press_thickness", 2), self.H / 1080)
         release = _key_edge_px(cfg.get("release_thickness", 2), self.H / 1080)
+        press_alpha = cfg.get("press_opacity", 1)
+        release_alpha = cfg.get("release_opacity", 1)
         press_color = tuple(round(c * 0.7) for c in (cb, cg, cr))
         release_color = tuple((c + 255) // 2 for c in (cb, cg, cr))
 
@@ -905,12 +908,13 @@ class NativeManiaRenderer:
                     _fill_rect_alpha(frame, x1, yt, x2, yb, (cb, cg, cr), opacity)
 
                 # Keep each edge anchored to its actual timestamp when clipped or inverted.
-                for y, size, color in ((y_start, press, press_color), (y_end, release, release_color)):
+                for y, size, color, alpha in ((y_start, press, press_color, press_alpha),
+                                              (y_end, release, release_color, release_alpha)):
                     if size and 0 <= y <= self.H:
                         top = yt if y == raw_top else max(yt, yb - size)
-                        _fill_rect_alpha(frame, x1, top, x2, min(top + size, yb), color, min(1.0, opacity + 0.30))
+                        _fill_rect_alpha(frame, x1, top, x2, min(top + size, yb), color, alpha)
 
-        if show_markers and self._onlane_marker_positions:
+        if cfg.get("show_hit_markers", True) and hit and hit_alpha > 0 and self._onlane_marker_positions:
             j_colors = {
                 "300g": (255, 240, 120),
                 "300": (60, 215, 255),
@@ -921,27 +925,16 @@ class NativeManiaRenderer:
             }
             lo_m = bisect.bisect_left(self._onlane_marker_positions, lower)
             hi_m = bisect.bisect_right(self._onlane_marker_positions, upper)
-            mh = max(2, int(round(2.0 * self.scale)))
-            half_top = mh // 2
-            half_bot = max(1, mh - half_top)
             for _tm, pos_m, col, jud in self._onlane_markers[lo_m:hi_m]:
                 if col < 0 or col >= self.keys:
                     continue
                 ym = int(round(self._note_screen_y(pos_m, cur_pos)))
-                if -mh <= ym <= self.H + mh:
-                    mt = max(0, ym - half_top)
-                    mb = min(self.H, ym + half_bot)
-                    if mb > mt:
-                        bgr = j_colors.get(jud, (255, 255, 255))
-                        _fill_rect_alpha(
-                            frame,
-                            self.col_x[col] + 2,
-                            mt,
-                            self.col_x[col] + self.col_w[col] - 2,
-                            mb,
-                            bgr,
-                            min(1.0, opacity + 0.40),
-                        )
+                top = ym - hit // 2
+                _fill_rect_alpha(
+                    frame, self.col_x[col] + 2, top,
+                    self.col_x[col] + self.col_w[col] - 2, top + hit,
+                    j_colors.get(jud, (255, 255, 255)), hit_alpha,
+                )
 
     def _apply_visual_mods(self, frame: np.ndarray, has_hd: bool, has_fi: bool, has_fl: bool) -> None:
         travel = self.H - self.hit_y if self.upside_down else self.hit_y

@@ -24,13 +24,42 @@ function setting(s, curVal) {
   return `<label class="f"><span>${title}</span><input type="text" data-ps="${id}" value="${value}"></label>`;
 }
 
+const lines = [
+  ['press', '按下'],
+  ['release', '松开'],
+  ['hit', '判定'],
+];
+const lineFields = new Set(['showHitMarkers', ...lines.flatMap(([id]) => [id + 'Thickness', id + 'Opacity'])]);
+
+function lineSettings(schema, settings) {
+  const control = (id, title) => {
+    const s = schema.get(id);
+    return setting(title ? { ...s, title } : s, settings[id] ?? s.value);
+  };
+  return `<section class="key-lines" aria-label="标线">
+    <div class="row-b"><strong>标线</strong>${control('showHitMarkers')}</div>
+    ${lines.map(([id, name]) => `<div class="key-line" role="group" aria-label="${name}标线">
+      <span>${name}</span>
+      ${control(id + 'Thickness', '粗细 (px)')}
+      ${control(id + 'Opacity', '透明度')}
+    </div>`).join('')}
+    <p class="hint">粗细设为 0 关闭该线，透明度 1 为完全不透明。</p>
+  </section>`;
+}
+
 export function pluginPage(p, head) {
   const cfg = p.config,
     isOnLane = p.supports_on_lane && cfg.settings?.renderMode === 'on_lane';
   const fields = [];
   const schema = p.settings_schema || [];
+  const byId = new Map(schema.map((s) => [s.id, s]));
+  const groupLines = p.id === 'key-visualizer' && [...lineFields].every((id) => byId.has(id));
   for (const s of schema) {
     if (p.id === 'key-visualizer') {
+      if (groupLines && lineFields.has(s.id)) {
+        if (s.id === 'pressThickness') fields.push(lineSettings(byId, cfg.settings || {}));
+        continue;
+      }
       if (!isOnLane && ['laneLayer', 'laneOpacity'].includes(s.id)) continue;
       if (isOnLane && s.id === 'scrollWindowMs') continue;
       if (s.id === 'borderWidth' && cfg.settings?.barStyle !== 'hollow') continue;

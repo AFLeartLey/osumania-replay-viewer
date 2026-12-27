@@ -10,7 +10,7 @@ export function createPlayer(preview, st) {
   const speed = () => Number($('#speed').value) * (timeline?.clock_rate || 1);
   function display(t) {
     st.t = clamp(Math.round(t), st.min, st.max);
-    $('#now').textContent = fmt(st.t);
+    $('#now').textContent = fmt(st.t, 3);
     $('#playhead').style.left = (100 * (st.t - st.min)) / (st.max - st.min) + '%';
   }
   function icon(v) {
@@ -94,7 +94,8 @@ export function createPlayer(preview, st) {
     const resume = playing;
     pause();
     display(t);
-    if (resume) play();
+    // Only an explicit Play at the end should restart from the beginning.
+    if (resume && st.t < st.max) play();
     else preview.scheduleRefresh(st.t);
   }
 

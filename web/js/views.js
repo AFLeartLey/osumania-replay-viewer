@@ -264,14 +264,16 @@ export function createViews(st) {
   <section class="s"><h2>程序位置</h2><label class="f"><span>FFmpeg</span><input type="text" data-k="ffmpeg" value="${esc(cfg.ffmpeg)}" placeholder="自动查找"></label><label class="f"><span>浏览器 <small class="hint">仅第三方插件需要</small></span><input type="text" data-k="browser" value="${esc(cfg.browser)}" placeholder="自动查找"></label></section>
   <section class="s"><h2>快捷键</h2><div class="hk">${[
     ['播放 / 暂停', '空格'],
-    ['前后 5 秒', '← →'],
-    ['上 / 下一处标记', '[ ]'],
+    ['从当前时间前后跳 5 秒', '← →'],
+    ['上 / 下一处标记（循环）', '[ ]'],
+    ['调整滑杆数值', '↑ ↓'],
+    ['片段手柄微调 0.1 秒', '← →'],
     ['片段起点 / 终点', 'I O'],
     ['回到开头', 'Home'],
     ['返回元素列表', 'Esc'],
   ]
     .map(([a, b]) => `<div><span>${a}</span><kbd>${b}</kbd></div>`)
-    .join('')}</div></section>
+    .join('')}</div><p class="hint">长按可连续跳转。到达开头或结尾时停在边界，播放到结尾会暂停。</p></section>
   <section class="s"><button class="btn" data-act="demo">载入示范回放</button></section>`,
     );
   const delPlugin = () =>

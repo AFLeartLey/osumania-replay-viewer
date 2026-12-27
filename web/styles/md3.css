@@ -722,6 +722,36 @@ input[type='color'] {
 .f.line > span {
   margin: 0;
 }
+.key-lines {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r);
+}
+.key-lines .f {
+  margin: 0;
+  min-width: 0;
+}
+.key-lines .sw {
+  margin-left: 8px;
+}
+.key-line {
+  display: grid;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.key-line .f > span {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink2);
+}
+.key-line output {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
 .g2 {
   display: grid;
   grid-template-columns: 1fr 1fr;

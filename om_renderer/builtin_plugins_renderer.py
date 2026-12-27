@@ -23,6 +23,20 @@ from .simulator import SimulationResult
 from .skin import Skin
 
 
+def _draw_key_line(dst: np.ndarray, color: Tuple[int, int, int, int], opacity: float) -> None:
+    """Composite a solid line over a straight-alpha BGRA bar or track."""
+    if opacity <= 0 or not dst.size:
+        return
+    if opacity >= 1:
+        dst[:] = color
+        return
+    remaining = dst[:, :, 3:].astype(np.float32) * ((1 - opacity) / 255)
+    alpha = opacity + remaining
+    src = np.asarray(color[:3], dtype=np.float32)
+    dst[:, :, :3] = np.rint((src * opacity + dst[:, :, :3] * remaining) / alpha)
+    dst[:, :, 3:] = np.rint(alpha * 255)
+
+
 def _hex_to_rgb(hex_str: str) -> Tuple[int, int, int]:
     clean = str(hex_str or "#6750A4").lstrip("#")
     if len(clean) != 6:
@@ -825,6 +839,10 @@ class BuiltinPluginsRenderer:
             "bar_width": min(100, max(5, float(s.get("barWidth", 75)))) / 100,
             "press": _key_edge_px(float(s.get("pressThickness", 2)), u),
             "release": _key_edge_px(float(s.get("releaseThickness", 2)), u),
+            "hit": _key_edge_px(float(s.get("hitThickness", 3)), u),
+            "press_alpha": float(s.get("pressOpacity", 1)),
+            "release_alpha": float(s.get("releaseOpacity", 1)),
+            "hit_alpha": float(s.get("hitOpacity", 1)),
             "press_color": (*(round(c * 0.7) for c in _rgb_to_bgr(bar_rgb)), 255),
             "release_color": (*((c + 255) // 2 for c in _rgb_to_bgr(bar_rgb)), 255),
             "show_markers": show_markers,
@@ -892,12 +910,14 @@ class BuiltinPluginsRenderer:
             else:
                 cv2.rectangle(out, (x1, yt), (x2, yb_c), kv["bar_bgra"], -1)
             if kv["press"] and age_start <= span_ms:
-                out[max(yt, yb_c - kv["press"] + 1):yb_c + 1, x1:x2 + 1] = kv["press_color"]
+                _draw_key_line(out[max(yt, yb_c - kv["press"] + 1):yb_c + 1, x1:x2 + 1],
+                               kv["press_color"], kv["press_alpha"])
             if kv["release"] and age_end >= 0:
-                out[yt:min(yt + kv["release"], yb_c + 1), x1:x2 + 1] = kv["release_color"]
+                _draw_key_line(out[yt:min(yt + kv["release"], yb_c + 1), x1:x2 + 1],
+                               kv["release_color"], kv["release_alpha"])
 
         # Hit markers: TOP -> BOTTOM!
-        if kv["show_markers"]:
+        if kv["show_markers"] and kv["hit"] and kv["hit_alpha"] > 0:
             j_bgra = {
                 "300g": (253, 233, 139, 255),
                 "300": (102, 216, 255, 255),
@@ -906,7 +926,6 @@ class BuiltinPluginsRenderer:
                 "50": (255, 155, 208, 255),
                 "miss": (122, 110, 255, 255),
             }
-            mh = max(1, int(round(1.5 * u)))
             for m in self.sim.query_hit_errors(time_ms, time_ms - span_ms):
                 col = m["col"]
                 if col < 0 or col >= keys:
@@ -914,7 +933,9 @@ class BuiltinPluginsRenderer:
                 ym = int(round(track_top + ((time_ms - m["t"]) / span_ms) * track_h))
                 x1 = int(round(bx1 + ip + col * col_w + gap / 2.0))
                 x2 = int(round(bx1 + ip + (col + 1) * col_w - gap / 2.0))
-                cv2.rectangle(out, (x1, max(track_top, ym - mh)), (x2, min(track_bot, ym + mh)), j_bgra.get(m["j"], (255, 255, 255, 255)), -1)
+                top = ym - kv["hit"] // 2
+                _draw_key_line(out[max(track_top, top):min(track_bot + 1, top + kv["hit"]), x1:x2 + 1],
+                               j_bgra.get(m["j"], (255, 255, 255, 255)), kv["hit_alpha"])
 
         # Top active keycaps + KPS badge
         key_mask = st["key_mask"]

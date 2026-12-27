@@ -494,13 +494,30 @@ document.addEventListener('click', (e) =>
   }),
 );
 
-let searchTimer;
+let searchTimer, lineTimer;
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.type === 'range') {
     fill(t);
     const out = t.closest('label')?.querySelector('output');
     if (out) out.textContent = t.value;
+    if (t.closest('.key-lines')) {
+      const p = plugin(st.sel);
+      const frame = preview.frames.get(p.id);
+      if (frame && preview.lastBundle) {
+        // Playback sends the same settings with every frame during the drag.
+        const settings = p.config.settings;
+        settings[t.dataset.ps] = +t.value;
+        frame.iframe.contentWindow.postMessage({ type: 'om:frame', bundle: preview.lastBundle, settings }, '*');
+      } else if (p.config.enabled && !lineTimer) {
+        // Native preview rebuilds the renderer. Limit updates while dragging.
+        lineTimer = setTimeout(() => {
+          lineTimer = null;
+          if (t.isConnected && !st.locked)
+            run(() => updatePlugin(st.sel, { settings: { [t.dataset.ps]: +t.value } }));
+        }, 120);
+      }
+    }
   }
   if (t.id === 'q' || t.id === 'mapQuery') {
     clearTimeout(searchTimer);
@@ -546,7 +563,11 @@ document.addEventListener('change', (e) =>
       return result;
     }
     if (d.pc) return updatePlugin(st.sel, { [d.pc]: d.pc === 'opacity' ? v / 100 : v });
-    if (d.ps) return updatePlugin(st.sel, { settings: { [d.ps]: v } });
+    if (d.ps) {
+      clearTimeout(lineTimer);
+      lineTimer = null;
+      return updatePlugin(st.sel, { settings: { [d.ps]: v } });
+    }
     if (d.color) {
       color[d.color] = v;
       saveMarkers();
@@ -588,8 +609,9 @@ document.addEventListener('pointerout', (e) => {
   if (r && !r.contains(e.relatedTarget)) hot(r.dataset.el, 0);
 });
 
-$('#back').onclick = () => player.seek(st.t - 5000);
-$('#fwd').onclick = () => player.seek(st.t + 5000);
+const skip = (dir) => player.seek(st.t + dir * 5000);
+$('#back').onclick = () => skip(-1);
+$('#fwd').onclick = () => skip(1);
 $('#play').onclick = player.toggle;
 $('#prevMark').onclick = () => timeline.jump(-1);
 $('#nextMark').onclick = () => timeline.jump(1);
@@ -607,13 +629,13 @@ document.addEventListener('keydown', (e) => {
   )
     return;
   const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-  if (dir && e.target.type !== 'range') {
+  if (dir) {
     e.preventDefault();
     if (e.target.matches('.grip')) {
       const i = e.target.id === 'gripR' ? 1 : 0;
       return timeline.setClip(i, (st.clip || [st.min, st.max])[i] + dir * 100);
     }
-    player.seek(st.t + dir * 5000);
+    return skip(dir);
   }
   if (e.code === 'Space' && !e.target.matches('summary,.sw,button:focus-visible:not(#play)')) {
     e.preventDefault();

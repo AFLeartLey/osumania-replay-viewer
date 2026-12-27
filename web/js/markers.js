@@ -51,7 +51,7 @@ export function createTimeline(st, player, changed) {
     T1 = st.max;
     GE = S.timeline.gameplay_end_ms;
     an = S.analysis;
-    $('#total').textContent = '/ ' + fmt(T1);
+    $('#total').textContent = '/ ' + fmt(T1, 3);
     timeline();
   }
   function timeline() {
@@ -158,7 +158,7 @@ export function createTimeline(st, player, changed) {
       'lostpointercapture',
       () => {
         tl.removeEventListener('pointermove', mv);
-        if (was) player.play();
+        if (was && st.t < st.max) player.play();
       },
       { once: true },
     );
@@ -171,7 +171,7 @@ export function createTimeline(st, player, changed) {
       near = nearby(t, r.width);
     tip.hidden = false;
     tip.textContent = near
-      ? `${fmt(near[0], 2)}  ${label(near)}，第 ${near[3]} 列`
+      ? `${fmt(near[0], 3)}  ${label(near)}，第 ${near[3]} 列`
       : t >= GE
         ? `${fmt(t)}  结算页`
         : fmt(t);

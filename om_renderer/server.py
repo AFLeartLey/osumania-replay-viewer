@@ -259,12 +259,7 @@ class AppState:
                 bool(ncfg.get("show_hp_bar", True)),
                 bool(ncfg.get("show_hit_error_bar", True)),
                 ncfg.get("upside_down_override"),
-                on_lane.get("enabled"),
-                on_lane.get("lane_color"),
-                on_lane.get("lane_opacity"),
-                on_lane.get("show_hit_markers"),
-                on_lane.get("bar_style"),
-                on_lane.get("border_width"),
+                on_lane,
             )
             if self._preview_renderer is None or self._preview_sig != sig:
                 self._preview_renderer = NativeManiaRenderer(

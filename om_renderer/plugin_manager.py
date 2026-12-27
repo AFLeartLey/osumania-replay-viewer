@@ -163,6 +163,14 @@ class PluginManager:
                 dirty = True
             else:
                 cur_s = saved_plugins[pid].setdefault("settings", {})
+                if pid == "key-visualizer" and cur_s.get("renderMode") == "on_lane":
+                    # Seed only missing values with the old lane renderer's effective
+                    # alpha and its 2 px at 480p, converted to the 1080p UI scale.
+                    lane = max(0.05, min(1.0, float(cur_s.get("laneOpacity", 0.45))))
+                    default_settings.update(pressOpacity=round(min(1, lane + 0.30), 2),
+                                            releaseOpacity=round(min(1, lane + 0.30), 2),
+                                            hitOpacity=round(min(1, lane + 0.40), 2),
+                                            hitThickness=2 * 1080 / 480)
                 for k, v in default_settings.items():
                     if k not in cur_s:
                         cur_s[k] = v
@@ -247,7 +255,11 @@ class PluginManager:
             "below_notes": s.get("laneLayer") == "below",
             "bar_width": float(s.get("barWidth", 75)),
             "press_thickness": float(s.get("pressThickness", 2)),
+            "press_opacity": float(s.get("pressOpacity", 1)),
             "release_thickness": float(s.get("releaseThickness", 2)),
+            "release_opacity": float(s.get("releaseOpacity", 1)),
+            "hit_thickness": float(s.get("hitThickness", 3)),
+            "hit_opacity": float(s.get("hitOpacity", 1)),
             "show_hit_markers": bool(s.get("showHitMarkers", True)),
             "bar_style": str(s.get("barStyle", "filled")),
             "border_width": max(1, min(12, int(round(float(s.get("borderWidth", 2)))))),
