@@ -10,6 +10,7 @@ async function request(url, opts = {}) {
 }
 
 export const api = {
+  stableScroll: () => request('/api/osu/scroll'),
   getConfig: () => request('/api/config'),
   updateConfig: (patch) => request('/api/config', {
     method: 'POST',

@@ -679,6 +679,10 @@ def create_app(port: int = 24050, config: Optional[ConfigManager] = None) -> Fla
         bundle = state.build_frame_bundle(time_ms, request.args.get("compact") != "1")
         if not bundle:
             return jsonify({"loaded": False}), 404
+        # Normalized edges of the console's 960 x 540 preview, after skin fitting.
+        renderer = state.get_preview_renderer()
+        if renderer:
+            bundle["lane_bounds"] = [renderer.stage_left_x / renderer.W, renderer.stage_right_x / renderer.W]
         return jsonify(bundle)
 
     @app.route("/api/mods/icon/<short_code>")

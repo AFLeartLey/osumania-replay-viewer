@@ -1,693 +1,120 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>osu!mania Replay Renderer</title>
-  <link rel="stylesheet" href="/web/styles/md3.css" />
-</head>
-<body>
-  <!-- Compact Top Studio Bar -->
-  <header class="app-bar">
-    <div class="bar-left">
-      <div class="brand-logo mono">OM</div>
-      <div class="popover-anchor">
-        <button id="btnSessionPill" type="button" class="session-pill" title="选择回放与 osu! 目录">
-          <span class="session-dot" id="topSessionDot"></span>
-          <span class="session-title" id="topSessionTitle">未加载回放</span>
-          <span class="session-grade mono" id="topSessionGrade" hidden>—</span>
-          <svg class="icon-sm muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-        <div id="replayPopover" class="popover popover-down popover-left popover-replay" hidden>
-          <details id="osuDirDetails" class="sub-collapsible">
-            <summary class="collapsible-summary">
-              <div class="collapsible-summary-left">
-                <span class="card-title-sm">osu! 目录</span>
-                <span class="card-sub mono truncate" id="osuScanSummary">未配置</span>
-              </div>
-              <span class="badge">配置</span>
-            </summary>
-            <div class="collapsible-body">
-              <div class="field-row">
-                <input type="text" id="osuDirInput" class="editable-input mono" placeholder="D:\Games\osu!" />
-                <button type="button" id="btnPickOsuDir" class="btn btn-outlined btn-sm editable-input">浏览</button>
-                <button type="button" id="btnScanOsu" class="btn btn-filled btn-sm editable-input">扫描</button>
-              </div>
-              <label class="inline-check">
-                <input type="checkbox" id="forceSongsScan" class="editable-input" /> 忽略 osu!.db 重新扫描 Songs
-              </label>
-              <div id="scanProgressBox" class="scan-progress">
-                <div class="scan-progress-top">
-                  <span id="scanProgressLabel">扫描中</span>
-                  <span class="mono" id="scanProgressPct">0%</span>
-                </div>
-                <div class="progress-track">
-                  <div class="progress-fill" id="scanProgressFill"></div>
-                </div>
-              </div>
-            </div>
-          </details>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>osu!mania Replay Renderer</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/web/styles/md3.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <main class="work">
+        <header class="head">
+          <img id="thumb" class="thumb" hidden alt="" />
+          <div class="head-text">
+            <h1 id="title"></h1>
+            <p id="subtitle"></p>
+          </div>
+          <dl class="facts" id="facts"></dl>
+        </header>
 
-          <div class="replay-menu-body">
-            <div class="card-header" style="margin-bottom:8px;">
-              <div class="card-title-sm">回放列表</div>
-              <button type="button" id="btnManualReplay" class="btn btn-outlined btn-sm editable-input">选择 .osr</button>
-            </div>
-            <div class="field" style="margin-bottom:8px;">
-              <input type="search" id="replaySearchInput" class="editable-input" placeholder="搜索曲名、玩家、难度或 Mod..." />
-            </div>
-            <div class="filter-pills">
-              <button type="button" class="pill-btn rep-filter active" data-filter="all">全部</button>
-              <button type="button" class="pill-btn rep-filter" data-filter="matched">已匹配</button>
-              <button type="button" class="pill-btn rep-filter" data-filter="unmatched">未匹配</button>
-            </div>
-            <div id="replayList" class="scroll-list replay-scroll"></div>
+        <div class="stage-area">
+          <div class="stage" id="stage">
+            <img id="frame" alt="当前预览画面" draggable="false" />
+            <div id="native"></div>
+            <div id="hits"></div>
+            <div id="guides"></div>
+            <div class="welcome" id="welcome" hidden></div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <div class="bar-actions">
-      <button id="btnExportBadge" type="button" class="export-badge mono" title="点击前往导出设置">
-        <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
-        <span id="exportBadgeText">GPU · 1080p60 · MP4</span>
-      </button>
-
-      <!-- Theme Popover -->
-      <div class="popover-anchor">
-        <button id="btnThemePopover" type="button" class="btn btn-outlined btn-sm editable-input" title="外观与主题色">
-          <span id="themeDot" class="theme-dot"></span>
-          <span class="hide-xs">外观</span>
-        </button>
-        <div id="themePopover" class="popover popover-down" hidden>
-          <div class="popover-head">
-            <span>主题配色</span>
-            <button id="btnThemeMode" type="button" class="btn btn-tonal btn-sm editable-input">浅色</button>
+        <section class="deck" id="deck" aria-label="时间轴与播放">
+          <div class="timeline" id="timeline">
+            <canvas id="tl"></canvas>
+            <div class="shade" id="shadeL"></div>
+            <div class="shade" id="shadeR"></div>
+            <button
+              class="grip"
+              id="gripL"
+              role="slider"
+              aria-label="片段起点"
+              title="拖动设定片段起点（I）"
+            ></button>
+            <button
+              class="grip right"
+              id="gripR"
+              role="slider"
+              aria-label="片段终点"
+              title="拖动设定片段终点（O）"
+            ></button>
+            <div class="playhead" id="playhead"></div>
+            <div class="tip" id="tip" hidden></div>
           </div>
-          <div class="theme-swatches">
-            <button type="button" class="swatch editable-input" data-color="#6750A4" style="background:#6750A4" title="经典紫"></button>
-            <button type="button" class="swatch editable-input" data-color="#1976D2" style="background:#1976D2" title="电光蓝"></button>
-            <button type="button" class="swatch editable-input" data-color="#D81B60" style="background:#D81B60" title="洋红"></button>
-            <button type="button" class="swatch editable-input" data-color="#00897B" style="background:#00897B" title="青碧"></button>
-            <button type="button" class="swatch editable-input" data-color="#EF6C00" style="background:#EF6C00" title="琥珀橙"></button>
-            <input type="color" id="themeColorPicker" class="color-picker-btn editable-input" value="#6750A4" title="自定义种子色" />
-          </div>
-        </div>
-      </div>
-
-      <!-- Tools Popover -->
-      <div class="popover-anchor">
-        <button id="btnToolsPopover" type="button" class="btn btn-outlined btn-sm" title="工具与快捷设置">
-          <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.03 1.4 1.13H21a2 2 0 1 1 0 4h-.09c-.63.1-1.14.53-1.4 1.13Z"/></svg>
-          <span class="hide-xs">工具</span>
-        </button>
-        <div id="toolsPopover" class="popover popover-down popover-menu" hidden>
-          <button id="btnCreateDemo" type="button" class="menu-item editable-input">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/></svg>
-            加载测试环境
-          </button>
-          <button id="btnShortcutOsuDir" type="button" class="menu-item">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-            osu! 目录与扫描
-          </button>
-          <button id="btnShortcutEngine" type="button" class="menu-item">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></svg>
-            引擎路径 (FFmpeg / 浏览器)
-          </button>
-        </div>
-      </div>
-
-      <button id="btnStartRender" type="button" class="btn btn-filled btn-sm" disabled>
-        <svg class="icon-sm" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-        <span id="btnStartRenderLabel">开始渲染</span>
-      </button>
-      <button id="btnCancelRender" type="button" class="btn btn-danger btn-sm" style="display:none;">取消</button>
-    </div>
-  </header>
-
-  <!-- Render Progress Banner -->
-  <section id="renderBanner" class="render-banner">
-    <div class="render-banner-top">
-      <div class="render-banner-msg" id="renderBannerMsg"></div>
-      <div class="mono render-banner-meta" id="renderBannerMeta"></div>
-    </div>
-    <div class="progress-track">
-      <div class="progress-fill" id="renderProgressFill"></div>
-    </div>
-  </section>
-
-  <!-- Fixed-Viewport Studio Workspace -->
-  <main class="workspace">
-    <!-- Left Column: Live Stage, Unified Timeline, Dual Overview Cards -->
-    <section class="col-left">
-      <!-- Slim Stage Header -->
-      <div class="stage-header">
-        <div class="stage-header-group">
-          <span class="stage-tag mono">1920×1080 基准画布</span>
-        </div>
-
-        <div class="stage-header-group">
-          <button id="btnToggleLayout" type="button" class="btn btn-tonal btn-sm editable-input active" title="开启后可在画面上拖拽/缩放插件窗口">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-            <span>布局框</span>
-            <span id="activePluginCount" class="count-pill mono">0</span>
-          </button>
-
-          <div class="popover-anchor">
-            <button id="btnHotkeys" type="button" class="btn btn-ghost btn-sm" title="快捷键">
-              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
-              <span class="hide-xs">快捷键</span>
-            </button>
-            <div id="hotkeysPopover" class="popover popover-down popover-hotkeys" hidden>
-              <div class="popover-title">键盘快捷键</div>
-              <div class="hotkey-row"><span>播放 / 暂停</span><kbd class="mono">Space</kbd></div>
-              <div class="hotkey-row"><span>后退 / 前进 5 秒</span><kbd class="mono">← / →</kbd></div>
-              <div class="hotkey-row"><span>上 / 下一处判定</span><kbd class="mono">[ / ]</kbd></div>
-              <div class="hotkey-row"><span>设片段起点 / 终点</span><kbd class="mono">I / O</kbd></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 16:9 Live Preview Stage (Height-Resizable Shell) -->
-      <div class="preview-stage-shell" id="previewStageShell">
-        <div class="preview-stage-wrap" id="previewWrap">
-          <img id="previewImg" class="preview-img" style="display:none;" alt="" />
-          <div id="previewEmpty" class="preview-empty">
-            <div class="preview-empty-title">未加载回放</div>
-            <div class="preview-empty-sub">点击左上角回放菜单选择回放，或直接加载测试环境</div>
-            <button id="btnEmptyDemo" type="button" class="btn btn-tonal btn-sm editable-input">加载测试环境</button>
-          </div>
-          <div id="previewPluginLayer" class="preview-plugin-layer"></div>
-          <div id="dragCoordHud" class="drag-coord-hud mono" hidden></div>
-        </div>
-      </div>
-      <div id="stageResizer" class="stage-resizer" title="拖动调节视频播放器高度 · 双击重置"><span class="resizer-pill"></span></div>
-
-      <!-- Unified Timeline & Transport Deck -->
-      <section class="card transport-deck">
-        <div class="time-track">
-          <canvas id="marks" height="22" title="点击跳转到最近判定"></canvas>
-          <input type="range" id="previewScrubber" min="0" max="15000" value="5000" step="1" />
-        </div>
-
-        <div class="transport-row">
-          <div class="transport-group">
-            <button type="button" class="btn btn-ghost btn-sm btn-icon-pad" id="prevMark" title="上一处判定 [">‹</button>
-            <button type="button" class="btn btn-tonal btn-sm" id="rewind" title="后退 5 秒 ←">−5s</button>
-            <button type="button" class="btn btn-filled btn-sm btn-play" id="play" title="播放 / 暂停 Space">播放</button>
-            <button type="button" class="btn btn-tonal btn-sm" id="forward" title="前进 5 秒 →">+5s</button>
-            <button type="button" class="btn btn-ghost btn-sm btn-icon-pad" id="stop" title="停止并回到起点">■</button>
-            <button type="button" class="btn btn-ghost btn-sm btn-icon-pad" id="nextMark" title="下一处判定 ]">›</button>
-            <span class="mono time-readout" id="previewTimeLabel">0:05.0 / 0:15.0</span>
-            <span class="watch-status-pill" id="watchStatus">请先选择回放</span>
-          </div>
-
-          <div class="transport-group">
-            <select id="watchSpeed" class="compact-select mono" title="预览速度">
-              <option value=".25">0.25×</option>
-              <option value=".5">0.5×</option>
-              <option value=".75">0.75×</option>
-              <option value="1" selected>1×</option>
-              <option value="1.25">1.25×</option>
-              <option value="1.5">1.5×</option>
-              <option value="2">2×</option>
-            </select>
-
-            <label class="volume-mini hide-xs" title="预览音乐音量（不影响导出）">
-              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-              <input type="range" id="watchVolume" min="0" max="100" value="60" />
-            </label>
-
-            <div class="clip-mini-group">
-              <button type="button" id="btnClipIn" class="btn btn-outlined btn-sm" title="将当前时间设为导出起点 (I)">设起点 I</button>
-              <button type="button" id="btnClipOut" class="btn btn-outlined btn-sm" title="将当前时间设为导出终点 (O)">设终点 O</button>
-              <button type="button" id="btnClipClear" class="btn btn-tonal btn-sm" hidden title="清除片段限制，恢复整曲导出"></button>
-            </div>
-
-            <div class="popover-anchor">
-              <button type="button" id="btnMarkerFilter" class="btn btn-outlined btn-sm">
-                <span>标记</span>
-                <span class="count-pill mono" id="markCount">0</span>
+          <div class="transport">
+            <div class="now"><span id="now">0:00.0</span><span class="dim" id="total"></span></div>
+            <div class="keys">
+              <button class="ib" id="prevMark" title="上一处标记（[）" aria-label="上一处标记">
+                <svg viewBox="0 0 24 24">
+                  <path d="M15 6l-6 6 6 6" />
+                  <path d="M5 5v14" />
+                </svg>
               </button>
-              <div id="markerPopover" class="popover popover-up popover-markers" hidden>
-                <div class="popover-head">
-                  <span>判定标记与颜色</span>
-                  <button type="button" id="btnJumpToReview" class="text-link">查看列表</button>
-                </div>
-                <div id="markOptions" class="mark-options-grid"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Dual Overview Cards: Beatmap + Replay (with Combo Report) -->
-      <div class="info-grid">
-        <section class="card info-card">
-          <div class="beatmap-banner">
-            <img id="bmBgImg" style="display:none;" alt="" />
-            <div class="beatmap-banner-text">
-              <div class="beatmap-banner-title" id="bmTitle">未选择谱面</div>
-              <div class="beatmap-banner-meta" id="bmMeta">—</div>
-            </div>
-          </div>
-          <div class="stat-chips" id="bmChips"></div>
-          <div id="patternReport" class="info-report"></div>
-          <div class="card-footer-actions">
-            <button id="btnChangeBeatmap" type="button" class="btn btn-ghost btn-sm btn-text-accent editable-input">指定谱面</button>
-            <div class="popover-anchor">
-              <button id="btnMapFields" type="button" class="btn btn-ghost btn-icon" title="谱面显示项" aria-label="谱面显示项">
-                <svg class="icon-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.03 1.4 1.13H21a2 2 0 1 1 0 4h-.09c-.63.1-1.14.53-1.4 1.13Z"/></svg>
+              <button class="ib txt" id="back" title="后退 5 秒（←）">−5</button>
+              <button class="ib play" id="play" title="播放 / 暂停（空格）" aria-label="播放"></button>
+              <button class="ib txt" id="fwd" title="前进 5 秒（→）">+5</button>
+              <button class="ib" id="nextMark" title="下一处标记（]）" aria-label="下一处标记">
+                <svg viewBox="0 0 24 24">
+                  <path d="M9 6l6 6-6 6" />
+                  <path d="M19 5v14" />
+                </svg>
               </button>
-              <div id="mapFieldsPopover" class="popover popover-up popover-fields" hidden>
-                <div class="popover-title">谱面显示项</div>
-                <div id="mapFields" class="field-toggles"></div>
-              </div>
+            </div>
+            <div class="listen">
+              <select id="speed" aria-label="预览速度" title="预览速度">
+                <option value=".25">0.25×</option>
+                <option value=".5">0.5×</option>
+                <option value=".75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
+              <label class="vol" title="预览音量，不影响导出"
+                ><svg viewBox="0 0 24 24">
+                  <path d="M11 5 6 9H3v6h3l5 4z" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7" /></svg
+                ><input type="range" id="vol" min="0" max="100" value="60" aria-label="预览音量"
+              /></label>
             </div>
           </div>
         </section>
+      </main>
 
-        <section class="card info-card">
-          <div class="replay-header-row">
-            <div class="replay-header-main">
-              <div class="replay-title-line">
-                <div class="replay-player" id="repPlayer">未选择回放</div>
-                <button id="btnInputReviewBadge" type="button" class="warn-pill" hidden>一致性差异</button>
-              </div>
-              <div class="card-sub mono" id="repSub">—</div>
-            </div>
-            <div class="grade-badge mono" id="repGrade">—</div>
-          </div>
-          <div class="stat-chips" id="repChips"></div>
-          <div class="judge-mini-grid" id="repJudgements"></div>
-          <div id="comboReport" class="info-report"></div>
-          <div class="card-footer-actions">
-            <div class="popover-anchor">
-              <button id="btnReplayFields" type="button" class="btn btn-ghost btn-icon" title="回放显示项" aria-label="回放显示项">
-                <svg class="icon-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.03 1.4 1.13H21a2 2 0 1 1 0 4h-.09c-.63.1-1.14.53-1.4 1.13Z"/></svg>
-              </button>
-              <div id="replayFieldsPopover" class="popover popover-up popover-fields" hidden>
-                <div class="popover-title">回放显示项</div>
-                <div id="replayFields" class="field-toggles"></div>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-    </section>
+      <div class="split" id="split" title="拖动调整宽度，双击还原"></div>
 
-    <div id="sidebarResizer" class="sidebar-resizer" title="拖动调节右侧栏宽度 · 双击重置"></div>
-
-    <!-- Right Column: Sticky 4-Tab Workflow Inspector -->
-    <aside class="col-right editable-section">
-      <nav class="tabs-wrap">
-        <div class="tabs">
-          <button type="button" class="tab-btn active" data-tab="review">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-            <span>复核</span>
+      <aside class="panel">
+        <nav class="tabs" role="tablist">
+          <button role="tab" data-tab="replays">回放</button>
+          <button role="tab" data-tab="score">成绩<i id="scoreDot" hidden></i></button>
+          <button role="tab" data-tab="look">画面</button>
+          <button role="tab" data-tab="export">导出</button>
+          <button class="ib gear" id="openSettings" title="设置" aria-label="设置">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+              <circle cx="15" cy="7" r="2" />
+              <circle cx="9" cy="17" r="2" />
+            </svg>
           </button>
-          <button type="button" class="tab-btn" data-tab="visual">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
-            <span>画面</span>
-          </button>
-          <button type="button" class="tab-btn" data-tab="plugins">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-            <span>插件</span>
-          </button>
-          <button type="button" class="tab-btn" data-tab="export">
-            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>导出</span>
-          </button>
-        </div>
-      </nav>
-
-      <div class="tabs-body">
-        <!-- TAB 1: 复核 (Simulation Consistency, Judgement Locator, Patterns & Skills) -->
-        <div id="tab-review" class="tab-panel active">
-          <section class="card is-compact" id="inputReview">
-            <div class="card-header">
-              <div class="card-title">模拟一致性</div>
-              <div class="card-header-right">
-                <span class="badge" id="inputReviewStatusTag">—</span>
-                <div class="popover-anchor">
-                  <button id="btnConsistencyInfo" type="button" class="btn btn-ghost btn-info-i" title="什么是模拟一致性" aria-label="什么是模拟一致性">
-                    <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                  </button>
-                  <div id="consistencyInfoPopover" class="popover popover-down popover-info" hidden>
-                    <div class="popover-title">什么是模拟一致性？</div>
-                    <p>渲染器会根据谱面与 <code>.osr</code> 按键帧重新模拟逐事件判定、连击和总分，再与回放文件里记录的成绩逐项比对。</p>
-                    <p><b>OK</b> 表示完全一致，可直接放心预览和导出；若提示<b>发现差异</b>，通常意味着存在输入空档或漏记短按，可在此检查并决定是否使用推测补按。</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="card-sub" id="inputReviewNote" hidden></div>
-            <div class="pill-actions" id="inputReviewOptions" hidden></div>
-          </section>
-
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">判定定位列表</div>
-              <span class="card-sub">点选从前 1 秒复查</span>
-            </div>
-            <div id="reviewFilterChips" class="filter-pills"></div>
-            <div id="reviewMarks"></div>
-            <div class="pagination-row">
-              <button type="button" id="earlierMarks" class="btn btn-sm btn-outlined">上一页</button>
-              <span class="card-sub mono" id="markPage"></span>
-              <button type="button" id="laterMarks" class="btn btn-sm btn-outlined">下一页</button>
-            </div>
-          </section>
-
-          <section class="card" id="patternCard">
-            <div class="card-header">
-              <div class="card-title">细分键型</div>
-              <span class="card-sub mono" id="patternModeTag">—</span>
-            </div>
-            <div id="patternClusters" class="pattern-chips">
-              <span class="card-sub">请先加载回放</span>
-            </div>
-          </section>
-
-          <section class="card" id="skillCard">
-            <div class="card-header">
-              <div class="card-title">谱面技能分布</div>
-              <span class="card-sub mono" id="skillOverallMeta">—</span>
-            </div>
-            <div id="skillBars" class="skill-bars"></div>
-          </section>
-        </div>
-
-        <!-- TAB 3: 画面 (Skin, Scroll, Background, Native HUD, Export Audio) -->
-        <div id="tab-visual" class="tab-panel">
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">皮肤与流速</div>
-            </div>
-            <div class="stack-md">
-              <div class="field">
-                <label class="field-label">皮肤</label>
-                <select id="skinSelect" class="editable-input"></select>
-              </div>
-              <div class="field-grid-2">
-                <div class="field">
-                  <label class="field-label"><span>流速</span><span class="mono" id="scrollSpeedVal">26</span></label>
-                  <input type="range" id="scrollSpeedRange" class="editable-input" min="1" max="40" step="1" value="26" />
-                </div>
-                <div class="switch-row">
-                  <span class="switch-label">随 BPM 缩放</span>
-                  <label class="switch">
-                    <input type="checkbox" id="scaleBpmToggle" class="editable-input" />
-                    <span class="switch-track"></span>
-                  </label>
-                </div>
-              </div>
-              <button type="button" id="syncSpeed" class="btn btn-tonal btn-sm editable-input"
-                      title="从所选 osu! 目录读取当前 Windows 用户的流速与 BPM 缩放">应用 stable 流速设置</button>
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">背景</div>
-            </div>
-            <div class="field-grid-2">
-              <div class="field">
-                <label class="field-label"><span>背景亮度</span><span class="mono" id="bgBrightVal">30%</span></label>
-                <input type="range" id="bgBrightRange" class="editable-input" min="0" max="100" step="1" value="30" />
-              </div>
-              <div class="field">
-                <label class="field-label"><span>背景模糊</span><span class="mono" id="bgBlurVal">0</span></label>
-                <input type="range" id="bgBlurRange" class="editable-input" min="0" max="30" step="1" value="0" />
-              </div>
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">原生元素</div>
-            </div>
-            <div class="stack-sm">
-              <div class="field-grid-2">
-                <div class="switch-row">
-                  <span class="switch-label">血条</span>
-                  <label class="switch"><input type="checkbox" id="showHpToggle" class="editable-input" checked /><span class="switch-track"></span></label>
-                </div>
-                <div class="switch-row">
-                  <span class="switch-label">判定误差条</span>
-                  <label class="switch"><input type="checkbox" id="showErrBarToggle" class="editable-input" checked /><span class="switch-track"></span></label>
-                </div>
-              </div>
-              <div class="switch-row">
-                <span class="switch-label">显示结算结果页</span>
-                <label class="switch"><input type="checkbox" id="showResultToggle" class="editable-input" checked /><span class="switch-track"></span></label>
-              </div>
-              <div class="field-grid-3">
-                <div class="field">
-                  <label class="field-label">结果页 (s)</label>
-                  <input type="number" id="resultDurInput" class="editable-input mono" min="0" max="30" step="0.5" value="5" />
-                </div>
-                <div class="field">
-                  <label class="field-label">淡入 (s)</label>
-                  <input type="number" id="fadeInInput" class="editable-input mono" min="0" max="5" step="0.1" value="0.6" />
-                </div>
-                <div class="field">
-                  <label class="field-label">淡出 (s)</label>
-                  <input type="number" id="fadeOutInput" class="editable-input mono" min="0" max="5" step="0.1" value="0.8" />
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">导出音频混音</div>
-              <span class="card-sub">仅影响渲染成品</span>
-            </div>
-            <div class="stack-sm">
-              <div class="field">
-                <label class="field-label"><span>背景音乐</span><span class="mono" id="musicVolVal">80%</span></label>
-                <input type="range" id="musicVolRange" class="editable-input" min="0" max="100" step="1" value="80" />
-              </div>
-              <div class="field">
-                <label class="field-label"><span>音效音量</span><span class="mono" id="sfxVolVal">75%</span></label>
-                <input type="range" id="sfxVolRange" class="editable-input" min="0" max="100" step="1" value="75" />
-              </div>
-              <div class="switch-row">
-                <span class="switch-label">打击音效</span>
-                <label class="switch"><input type="checkbox" id="hitsoundToggle" class="editable-input" checked /><span class="switch-track"></span></label>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <!-- TAB 4: 插件 (Plugin Management) -->
-        <div id="tab-plugins" class="tab-panel">
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">插件列表</div>
-            </div>
-            <div class="plugin-toolbar">
-              <button type="button" id="btnEnableDefaultPlugins" class="btn btn-tonal btn-sm editable-input">默认插件</button>
-              <button type="button" id="btnDisableAllPlugins" class="btn btn-outlined btn-sm editable-input">全部关闭</button>
-              <button type="button" id="btnImportPluginZip" class="btn btn-filled btn-sm editable-input">导入 ZIP</button>
-              <button type="button" id="btnImportPluginFolder" class="btn btn-outlined btn-sm editable-input">导入目录</button>
-              <input type="file" id="pluginZipInput" accept=".zip" style="display:none;" />
-            </div>
-            <div id="pluginList" class="scroll-list" style="max-height:240px;"></div>
-          </section>
-
-          <section id="pluginEditor" class="card plugin-editor"></section>
-        </div>
-
-        <!-- TAB 5: 导出 (Clip, Device, Output, Format, Engine Paths) -->
-        <div id="tab-export" class="tab-panel">
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">导出范围</div>
-              <div class="segmented-sm">
-                <button type="button" id="btnScopeFull" class="seg-btn active">整曲</button>
-                <button type="button" id="btnScopeClip" class="seg-btn">片段</button>
-              </div>
-              <input type="checkbox" id="useClip" hidden />
-            </div>
-            <div id="clipFields" class="stack-sm">
-              <div class="field-row">
-                <div class="field" style="flex:1;">
-                  <label class="field-label">起点 (ms)</label>
-                  <input type="number" id="clipStart" class="editable-input mono" step="1" />
-                </div>
-                <button type="button" class="btn btn-tonal btn-sm" id="setStart" style="align-self:flex-end;">用当前时间</button>
-              </div>
-              <div class="field-row">
-                <div class="field" style="flex:1;">
-                  <label class="field-label">终点 (ms)</label>
-                  <input type="number" id="clipEnd" class="editable-input mono" step="1" />
-                </div>
-                <button type="button" class="btn btn-tonal btn-sm" id="setEnd" style="align-self:flex-end;">用当前时间</button>
-              </div>
-            </div>
-            <div class="card-sub mono" id="clipSummary" style="margin-top:8px;"></div>
-          </section>
-
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">渲染设备</div>
-              <span class="badge mono" id="gpuNameBadge">检测中</span>
-            </div>
-            <div class="device-toggle">
-              <button id="btnDeviceGpu" class="device-btn editable-input" type="button">
-                <span>GPU 渲染</span>
-                <span class="badge mono" id="gpuDeviceMeta">—</span>
-              </button>
-              <button id="btnDeviceCpu" class="device-btn editable-input" type="button">
-                <span>CPU 渲染</span>
-                <span class="badge mono">软件</span>
-              </button>
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">输出文件</div>
-            </div>
-            <div class="stack-sm">
-              <div class="field">
-                <label class="field-label">输出目录</label>
-                <div class="field-row">
-                  <input type="text" id="outputDirInput" class="editable-input mono" />
-                  <button type="button" id="btnPickOutputDir" class="btn btn-outlined btn-sm editable-input">浏览</button>
-                </div>
-              </div>
-              <div class="field">
-                <label class="field-label">文件名</label>
-                <input type="text" id="outputFilenameInput" class="editable-input" placeholder="留空自动命名" />
-              </div>
-            </div>
-          </section>
-
-          <section class="card">
-            <div class="card-header">
-              <div class="card-title">视频格式</div>
-            </div>
-            <div class="stack-md">
-              <div class="field-grid-3">
-                <div class="field">
-                  <label class="field-label">预设</label>
-                  <select id="resPreset" class="editable-input">
-                    <option value="">自定义</option>
-                    <option value="1280x720">720p</option>
-                    <option value="1920x1080">1080p</option>
-                    <option value="2560x1440">1440p</option>
-                    <option value="3840x2160">4K</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label class="field-label">宽</label>
-                  <input type="number" id="vidW" class="editable-input mono" min="320" max="7680" step="2" value="1920" />
-                </div>
-                <div class="field">
-                  <label class="field-label">高</label>
-                  <input type="number" id="vidH" class="editable-input mono" min="240" max="4320" step="2" value="1080" />
-                </div>
-              </div>
-
-              <div class="field-grid-3">
-                <div class="field">
-                  <label class="field-label">FPS</label>
-                  <input type="number" id="vidFps" class="editable-input mono" min="15" max="240" step="1" value="60" />
-                </div>
-                <div class="field">
-                  <label class="field-label">容器</label>
-                  <select id="vidFormat" class="editable-input">
-                    <option value="mp4">MP4</option>
-                    <option value="mkv">MKV</option>
-                    <option value="webm">WebM</option>
-                    <option value="mov">MOV</option>
-                    <option value="avi">AVI</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label class="field-label">编码器</label>
-                  <select id="vidCodec" class="editable-input">
-                    <option value="libx264">H.264</option>
-                    <option value="libx265">H.265</option>
-                    <option value="libvpx-vp9">VP9</option>
-                    <option value="mpeg4">MPEG-4</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="field-grid-2">
-                <div class="field">
-                  <label class="field-label">质量模式</label>
-                  <select id="vidQualityMode" class="editable-input">
-                    <option value="crf">CRF</option>
-                    <option value="bitrate">码率</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label class="field-label">预设速度</label>
-                  <select id="vidPreset" class="editable-input">
-                    <option value="ultrafast">ultrafast</option>
-                    <option value="veryfast">veryfast</option>
-                    <option value="fast">fast</option>
-                    <option value="medium">medium</option>
-                    <option value="slow">slow</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="field" id="crfField">
-                <label class="field-label"><span>CRF</span><span class="mono" id="vidCrfVal">18</span></label>
-                <input type="range" id="vidCrf" class="editable-input" min="0" max="35" step="1" value="18" />
-              </div>
-
-              <div class="field" id="bitrateField" style="display:none;">
-                <label class="field-label">码率</label>
-                <input type="text" id="vidBitrate" class="editable-input mono" value="12M" />
-              </div>
-            </div>
-          </section>
-
-          <details id="enginePathsDetails" class="card collapsible-card">
-            <summary class="collapsible-summary">
-              <span class="card-title-sm">引擎路径</span>
-              <span class="card-sub">FFmpeg / 浏览器</span>
-            </summary>
-            <div class="collapsible-body">
-              <div class="field">
-                <label class="field-label">FFmpeg</label>
-                <input type="text" id="ffmpegPathInput" class="editable-input mono" />
-              </div>
-              <div class="field">
-                <label class="field-label">浏览器</label>
-                <input type="text" id="browserPathInput" class="editable-input mono" />
-              </div>
-            </div>
-          </details>
-        </div>
-      </div>
-    </aside>
-  </main>
-
-  <!-- Manual Beatmap Picker Modal -->
-  <div id="beatmapModal" class="modal-backdrop">
-    <div class="modal-card">
-      <div class="card-header" style="margin-bottom:0;">
-        <div class="card-title">选择谱面 (.osu)</div>
-        <button type="button" id="btnCloseBeatmapModal" class="btn btn-outlined btn-sm">关闭</button>
-      </div>
-      <input type="search" id="beatmapModalSearch" placeholder="搜索谱面..." />
-      <div id="beatmapModalList" class="scroll-list" style="max-height:420px;"></div>
-      <div style="display:flex;justify-content:flex-end;">
-        <button type="button" id="btnPickOsuFile" class="btn btn-tonal btn-sm">浏览 .osu</button>
-      </div>
+        </nav>
+        <div class="body" id="body"></div>
+        <footer class="foot" id="foot"></footer>
+      </aside>
     </div>
-  </div>
 
-  <div id="toast" class="toast"></div>
-  <script type="module" src="/web/js/app.js"></script>
-</body>
+    <dialog id="dlg"></dialog>
+    <div class="toast" id="toast" role="status"></div>
+    <input type="file" id="zip" accept=".zip" hidden />
+    <script type="module" src="/web/js/app.js"></script>
+  </body>
 </html>

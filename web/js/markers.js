@@ -1,192 +1,204 @@
-const $ = id => document.getElementById(id);
-const categories = [
-  ['break', '断连', '#ff6577'], ['miss', 'MISS', '#ff4359'], ['50', '50', '#c58fff'],
-  ['100', '100', '#56b6ff'], ['200', '200', '#54d696'], ['300', '300', '#ffc744'], ['300g', 'MAX', '#62dae8'],
+import { $, clamp, fmt, toast } from './ui.js';
+export const KINDS = [
+  ['break', '断连', '#ff8a5c'],
+  ['miss', 'MISS', '#ff4359'],
+  ['50', '50', '#c58fff'],
+  ['100', '100', '#56b6ff'],
+  ['200', '200', '#54d696'],
+  ['300', '300', '#ffc744'],
+  ['300g', 'MAX', '#62dae8'],
 ];
+export const HIT = { miss: 'miss', 50: '50', 100: '100', 200: 'katu', 300: '300', '300g': 'geki' };
+const TICK = { break: 1, miss: 1, 50: 0.8, 100: 0.66, 200: 0.5, 300: 0.36, '300g': 0.24 };
 
-function labelForKind(kind) {
-  if (kind === 'break') return '长条断连';
-  return categories.find(c => c[0] === kind)?.[1] || kind;
+export const on = new Set(),
+  color = {};
+let saved;
+try {
+  saved = JSON.parse(localStorage.getItem('markerOptions'));
+} catch {}
+for (const [key, , fallback] of KINDS) {
+  if (saved?.[key]?.enabled ?? ['break', 'miss', '50', '100'].includes(key)) on.add(key);
+  const value = saved?.[key]?.color;
+  color[key] = /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 }
 
-export function createMarkers(player, fmtTime) {
-  const canvas = $('marks'), bar = $('previewScrubber');
-  const options = JSON.parse(localStorage.getItem('markerOptions') || '{}');
-  let events = [], selected = [], lower = 0, span = 1, gameplayEnd = null, clipRange = null;
+export function saveMarkers() {
+  const options = KINDS.map(([key]) => [key, { enabled: on.has(key), color: color[key] }]);
+  localStorage.setItem('markerOptions', JSON.stringify(Object.fromEntries(options)));
+}
+export const shown = (m) => on.has(m[1]) || (m[2] && on.has('break'));
+export const tickColor = (m) => color[on.has(m[1]) ? m[1] : 'break'];
+export const label = (m) => {
+  const n = KINDS.find((k) => k[0] === m[1])?.[1] || m[1];
+  return m[2] && m[1] !== 'miss' && m[1] !== 'break' ? n + '，断连' : n;
+};
 
-  function draw() {
-    const scale = window.devicePixelRatio || 1;
-    const width = Math.max(1, Math.round(canvas.clientWidth * scale));
-    const height = Math.round((canvas.clientHeight || 22) * scale);
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, width, height);
+export function createTimeline(st, player, changed) {
+  const { seek } = player;
+  let T0,
+    T1,
+    GE,
+    S,
+    an,
+    marks = [];
+  const X = (t) => ((t - T0) / (T1 - T0)) * 100;
 
-    // Base track rail
-    ctx.fillStyle = getComputedStyle(canvas).color;
-    ctx.globalAlpha = 0.45;
-    ctx.fillRect(0, Math.round(height * 0.42), width, Math.max(2, Math.round(3 * scale)));
-    ctx.globalAlpha = 1;
-
-    // Results screen region shading
-    if (gameplayEnd != null && gameplayEnd > lower && gameplayEnd < lower + span) {
-      const rx = ((gameplayEnd - lower) / span) * width;
-      ctx.fillStyle = 'rgba(139, 233, 253, 0.16)';
-      ctx.fillRect(rx, 0, width - rx, height);
-    }
-
-    // Clip range highlight
-    if (clipRange && clipRange.length === 2 && clipRange[1] > clipRange[0]) {
-      const x1 = Math.max(0, ((clipRange[0] - lower) / span) * width);
-      const x2 = Math.min(width, ((clipRange[1] - lower) / span) * width);
-      ctx.fillStyle = 'rgba(208, 188, 255, 0.24)';
-      ctx.fillRect(x1, 0, Math.max(2 * scale, x2 - x1), height);
-      const primary = getComputedStyle(document.documentElement).getPropertyValue('--md-primary').trim() || '#D0BCFF';
-      ctx.fillStyle = primary;
-      ctx.fillRect(x1, 0, Math.max(2, 2.5 * scale), height);
-      ctx.fillRect(Math.max(0, x2 - 2.5 * scale), 0, Math.max(2, 2.5 * scale), height);
-    }
-
-    // Judgement ticks
-    for (const [time, kind, broken] of selected) {
-      const color = (options[kind]?.enabled ? options[kind] : options.break).color;
-      ctx.fillStyle = color;
-      const x = ((time - lower) / span) * Math.max(1, width - 2 * scale);
-      ctx.fillRect(x, broken ? 0 : 4 * scale, Math.max(2, 2 * scale), broken ? height : height - 8 * scale);
-    }
+  function load(session) {
+    S = session;
+    if (!S) return;
+    T0 = st.min;
+    T1 = st.max;
+    GE = S.timeline.gameplay_end_ms;
+    an = S.analysis;
+    $('#total').textContent = '/ ' + fmt(T1);
+    timeline();
   }
-
-  let page = 0;
-  const perPage = 8;
-  function showPage(next) {
-    page = next;
-    const pages = Math.ceil(selected.length / perPage);
-    $('markPage').textContent = pages ? (next + 1) + ' / ' + pages + '（' + selected.length + ' 处）' : '没有符合筛选条件的判定';
-    $('earlierMarks').disabled = page === 0;
-    $('laterMarks').disabled = page + 1 >= pages;
-    const list = $('reviewMarks');
-    list.replaceChildren();
-    for (const [time, kind, broken, lane] of selected.slice(page * perPage, (page + 1) * perPage)) {
-      const row = document.createElement('button');
-      row.type = 'button';
-      const color = (options[kind]?.enabled ? options[kind] : options.break).color;
-      const label = labelForKind(kind);
-      const suffix = broken && kind !== 'break' && kind !== 'miss' ? ' · 断连' : '';
-      row.style.borderLeftColor = color;
-      row.textContent = fmtTime(time) + '　 第 ' + lane + ' 轨　 ' + label + suffix;
-      row.onclick = () => player.seek(time - 1000);
-      list.append(row);
+  function timeline() {
+    if (!S) return;
+    marks = S.markers.filter(shown);
+    const c = $('#tl'),
+      d = devicePixelRatio || 1,
+      w = c.clientWidth,
+      h = c.clientHeight;
+    if (!w) return;
+    c.width = w * d;
+    c.height = h * d;
+    const g = c.getContext('2d'),
+      css = getComputedStyle(document.documentElement),
+      v = (n) => css.getPropertyValue('--' + n).trim(),
+      x = (t) => ((t - T0) / (T1 - T0)) * w;
+    g.scale(d, d);
+    g.fillStyle = v('surface');
+    g.beginPath();
+    g.roundRect(0, 0, w, 54, 4);
+    g.fill();
+    g.save();
+    g.clip();
+    const N = an.timeline || [];
+    if (N.length) {
+      const mx = N.reduce((v, p) => Math.max(v, p.nps), 1);
+      g.beginPath();
+      g.moveTo(x(N[0].t), 54);
+      N.forEach((p) => g.lineTo(x(p.t), 54 - (p.nps / mx) * 28));
+      g.lineTo(x(N.at(-1).t), 54);
+      g.fillStyle = v('line2');
+      g.fill();
     }
-  }
-  $('earlierMarks').onclick = () => showPage(page - 1);
-  $('laterMarks').onclick = () => showPage(page + 1);
-
-  const chipRefs = new Map();
-  const checkRefs = new Map();
-
-  function syncControls() {
-    for (const [kind, ,] of categories) {
-      const opt = options[kind];
-      const chk = checkRefs.get(kind);
-      if (chk) chk.checked = opt.enabled;
-      const chip = chipRefs.get(kind);
-      if (chip) {
-        chip.style.borderColor = opt.enabled ? opt.color : 'var(--md-outline-var)';
-        chip.style.background = opt.enabled ? 'var(--md-surface-high)' : 'transparent';
-        chip.style.color = opt.enabled ? 'var(--md-on-surface)' : 'var(--md-on-surface-var)';
-        const dot = chip.querySelector('span');
-        if (dot) {
-          dot.style.background = opt.color;
-          dot.style.opacity = opt.enabled ? '1' : '0.4';
-        }
-      }
+    g.fillStyle = v('raised');
+    g.fillRect(x(GE), 0, w, 54);
+    g.restore();
+    g.font = '11px OMSans, sans-serif';
+    g.fillStyle = v('ink2');
+    g.textBaseline = 'middle';
+    if (w - x(GE) > 60) g.fillText('结算页', x(GE) + 10, 27);
+    for (const m of [...marks].sort((a, b) => TICK[a[1]] - TICK[b[1]])) {
+      g.fillStyle = tickColor(m);
+      const H = 54 * (m[2] ? 1 : TICK[m[1]]);
+      g.fillRect(x(m[0]) - 1.25, 0, 2.5, H);
     }
+    g.fillStyle = v('ink2');
+    g.textBaseline = 'alphabetic';
+    const step = [1, 2, 5, 10, 15, 30, 60].find((s) => w / ((T1 - T0) / 1000 / s) > 70) || 60;
+    for (let s = Math.ceil(T0 / 1000 / step) * step; s * 1000 <= T1; s += step) {
+      const q = x(s * 1000);
+      if (q < w - 26) g.fillText(fmt(s * 1000).slice(0, -2), q + 3, 68);
+      g.fillRect(q, 56, 1, 13);
+    }
+    drawClip();
   }
-
-  function update() {
-    selected = events.filter(([, kind, broken]) => options[kind]?.enabled || (broken && options.break.enabled));
-    $('markCount').textContent = String(selected.length);
-    $('prevMark').disabled = $('nextMark').disabled = !selected.length;
-    syncControls();
-    showPage(0);
-    draw();
+  function drawClip() {
+    const k = st.clip || [T0, T1];
+    $('#timeline').classList.toggle('clip', !!st.clip);
+    $('#gripL').style.left = X(k[0]) + '%';
+    $('#gripR').style.left = X(k[1]) + '%';
+    [$('#gripL'), $('#gripR')].forEach((grip, i) => {
+      grip.ariaValueText = fmt(k[i], 3);
+      grip.ariaValueNow = k[i];
+      grip.ariaValueMin = i ? k[0] + 1 : T0;
+      grip.ariaValueMax = i ? T1 : k[1] - 1;
+    });
+    $('#shadeL').style.cssText = `left:0;width:${X(k[0])}%`;
+    $('#shadeR').style.cssText = `left:${X(k[1])}%;right:0`;
   }
-
-  const chipContainer = $('reviewFilterChips');
-  for (const [kind, title, color] of categories) {
-    const opt = options[kind] ??= { enabled: kind === 'break', color };
-    const group = document.createElement('label');
-    group.innerHTML = '<span class="mark-opt-left"><input type="checkbox"> <span>' + title + '</span></span><input type="color">';
-    const [check, picker] = group.querySelectorAll('input');
-    check.checked = opt.enabled;
-    picker.value = opt.color;
-    picker.title = title + ' 颜色';
-    checkRefs.set(kind, check);
-    group.oninput = () => {
-      opt.enabled = check.checked;
-      opt.color = picker.value;
-      localStorage.setItem('markerOptions', JSON.stringify(options));
-      update();
+  function setClip(i, t) {
+    if (st.locked || !S) return;
+    const c = [...(st.clip || [T0, T1])];
+    c[i] = Math.round(i ? clamp(t, c[0] + 1, T1) : clamp(t, T0, c[1] - 1));
+    st.clip = c;
+    drawClip();
+    changed();
+  }
+  const tlT = (e) => {
+    const r = $('#timeline').getBoundingClientRect();
+    return T0 + clamp((e.clientX - r.left) / r.width, 0, 1) * (T1 - T0);
+  };
+  $('#timeline').onpointerdown = (e) => {
+    const grip = e.target.closest('.grip');
+    if (!S || st.locked) return;
+    e.preventDefault();
+    const tl = $('#timeline');
+    document.activeElement?.blur();
+    tl.setPointerCapture(e.pointerId);
+    $('#tip').hidden = true;
+    const go = (ev) => {
+      const t = tlT(ev);
+      if (grip) {
+        const index = grip.id === 'gripR' ? 1 : 0;
+        setClip(index, t);
+        seek(st.clip[index]);
+      } else seek(ev === e ? (nearby(t, tl.clientWidth)?.[0] ?? t) : t);
     };
-    $('markOptions').append(group);
-
-    if (chipContainer) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'pill-btn';
-      chip.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;display:inline-block;"></span>' + title;
-      chip.onclick = () => {
-        opt.enabled = !opt.enabled;
-        localStorage.setItem('markerOptions', JSON.stringify(options));
-        update();
-      };
-      chipRefs.set(kind, chip);
-      chipContainer.append(chip);
-    }
-  }
-
-  function jump(event) {
-    if (!event) return;
-    const [time, kind, broken, column] = event;
-    player.seek(time);
-    showPage(Math.floor(selected.indexOf(event) / perPage));
-    const label = labelForKind(kind);
-    const suffix = broken && kind !== 'break' && kind !== 'miss' ? ' · 断连' : '';
-    $('markCount').textContent = selected.length + ' · ' + fmtTime(time) + ' · 第' + column + '轨 ' + label + suffix;
-  }
-
-  canvas.onclick = e => {
-    if (!selected.length) return;
-    const t = lower + (span * e.offsetX) / Math.max(1, canvas.clientWidth);
-    jump(selected.reduce((a, b) => Math.abs(a[0] - t) <= Math.abs(b[0] - t) ? a : b));
+    const was = st.playing;
+    if (was) player.pause();
+    if (!grip) go(e);
+    const mv = (ev) => go(ev);
+    tl.addEventListener('pointermove', mv);
+    tl.addEventListener(
+      'lostpointercapture',
+      () => {
+        tl.removeEventListener('pointermove', mv);
+        if (was) player.play();
+      },
+      { once: true },
+    );
   };
-  $('prevMark').onclick = () => jump(selected.findLast(e => e[0] < +bar.value - 20) || selected.at(-1));
-  $('nextMark').onclick = () => jump(selected.find(e => e[0] > +bar.value + 20) || selected[0]);
-  document.addEventListener('keydown', e => {
-    if (document.querySelector('.modal-backdrop.open')) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const t = e.target;
-    if (t && t.nodeType === 1) {
-      if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
-      if (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'].includes((t.type || 'text').toLowerCase())) return;
-    }
-    if (e.key === '[') $('prevMark').click();
-    if (e.key === ']') $('nextMark').click();
+  $('#timeline').addEventListener('pointermove', (e) => {
+    if (!S || e.buttons) return;
+    const r = $('#timeline').getBoundingClientRect(),
+      t = tlT(e),
+      tip = $('#tip'),
+      near = nearby(t, r.width);
+    tip.hidden = false;
+    tip.textContent = near
+      ? `${fmt(near[0], 2)}  ${label(near)}，第 ${near[3]} 列`
+      : t >= GE
+        ? `${fmt(t)}  结算页`
+        : fmt(t);
+    tip.style.left = clamp(e.clientX - r.left, 60, r.width - 60) + 'px';
   });
-  new ResizeObserver(draw).observe(canvas);
-
-  return {
-    load(session) {
-      events = session?.markers || [];
-      lower = session?.timeline?.start_ms || 0;
-      span = Math.max(1, (session?.timeline?.total_end_ms || 1) - lower);
-      gameplayEnd = session?.timeline?.gameplay_end_ms ?? null;
-      update();
-    },
-    setClip(clip) {
-      clipRange = clip;
-      draw();
-    },
+  $('#timeline').onpointerleave = () => ($('#tip').hidden = true);
+  const jump = (d) => {
+    const m = marks;
+    if (!m.length) return toast('还没有标出判定，先在“成绩”里选择');
+    const n = d > 0 ? m.find((e) => e[0] > st.t) || m[0] : m.findLast((e) => e[0] < st.t) || m.at(-1);
+    seek(n[0]);
   };
+
+  function nearby(t, w) {
+    let closest,
+      distance = (5 * (T1 - T0)) / w;
+    for (const mark of marks) {
+      const delta = Math.abs(mark[0] - t);
+      if (delta < distance) {
+        closest = mark;
+        distance = delta;
+      }
+      if (mark[0] > t + distance) break;
+    }
+    return closest;
+  }
+  new ResizeObserver(timeline).observe($('#timeline'));
+  document.fonts.ready.then(timeline);
+  return { load, setClip, jump, draw: timeline };
 }

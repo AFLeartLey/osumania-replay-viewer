@@ -1,63 +1,52 @@
-/* Material Design 3 Dynamic Tonal Palette Generator from Seed Hex Color */
-
-function hexToRgb(hex) {
-  const clean = String(hex || '#6750A4').replace('#', '');
-  if (clean.length !== 6) return [103, 80, 164];
-  return [
-    parseInt(clean.slice(0, 2), 16),
-    parseInt(clean.slice(2, 4), 16),
-    parseInt(clean.slice(4, 6), 16),
-  ];
-}
-
-function mix(a, b, t) {
-  return [
-    Math.round(a[0] * (1 - t) + b[0] * t),
-    Math.round(a[1] * (1 - t) + b[1] * t),
-    Math.round(a[2] * (1 - t) + b[2] * t),
-  ];
-}
-
-function rgb(c, a) {
-  return a === undefined ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
-}
-
-export function applyMd3Theme(seedColor, mode = 'dark') {
-  const seed = hexToRgb(seedColor);
-  const r = document.documentElement.style;
-  const isLight = mode === 'light';
-
-  if (isLight) {
-    r.setProperty('--md-bg', rgb(mix(seed, [251, 250, 254], 0.96)));
-    r.setProperty('--md-surface', rgb(mix(seed, [255, 255, 255], 0.96)));
-    r.setProperty('--md-surface-low', rgb(mix(seed, [245, 243, 250], 0.92)));
-    r.setProperty('--md-surface-med', rgb(mix(seed, [238, 235, 246], 0.88)));
-    r.setProperty('--md-surface-high', rgb(mix(seed, [228, 224, 240], 0.84)));
-    r.setProperty('--md-on-surface', '#1C1B1F');
-    r.setProperty('--md-on-surface-var', '#49454F');
-    r.setProperty('--md-primary', rgb(mix(seed, [0, 0, 0], 0.12)));
-    r.setProperty('--md-on-primary', '#FFFFFF');
-    r.setProperty('--md-primary-container', rgb(mix(seed, [255, 255, 255], 0.78)));
-    r.setProperty('--md-on-primary-container', rgb(mix(seed, [0, 0, 0], 0.62)));
-    r.setProperty('--md-secondary-container', rgb(mix(seed, [235, 232, 245], 0.76)));
-    r.setProperty('--md-on-secondary-container', rgb(mix(seed, [25, 22, 35], 0.72)));
-    r.setProperty('--md-outline', rgb(seed, 0.32));
-    r.setProperty('--md-outline-var', rgb(seed, 0.14));
-  } else {
-    r.setProperty('--md-bg', rgb(mix(seed, [14, 13, 19], 0.93)));
-    r.setProperty('--md-surface', rgb(mix(seed, [20, 18, 26], 0.91)));
-    r.setProperty('--md-surface-low', rgb(mix(seed, [26, 24, 34], 0.90)));
-    r.setProperty('--md-surface-med', rgb(mix(seed, [34, 31, 44], 0.88)));
-    r.setProperty('--md-surface-high', rgb(mix(seed, [46, 42, 60], 0.85)));
-    r.setProperty('--md-on-surface', '#ECE6F5');
-    r.setProperty('--md-on-surface-var', '#C2B9D1');
-    r.setProperty('--md-primary', rgb(mix(seed, [255, 255, 255], 0.52)));
-    r.setProperty('--md-on-primary', rgb(mix(seed, [12, 8, 24], 0.68)));
-    r.setProperty('--md-primary-container', rgb(mix(seed, [22, 18, 34], 0.42)));
-    r.setProperty('--md-on-primary-container', rgb(mix(seed, [255, 255, 255], 0.84)));
-    r.setProperty('--md-secondary-container', rgb(mix(seed, [48, 44, 62], 0.72)));
-    r.setProperty('--md-on-secondary-container', '#EAE2F8');
-    r.setProperty('--md-outline', rgb(mix(seed, [255, 255, 255], 0.45), 0.28));
-    r.setProperty('--md-outline-var', rgb(mix(seed, [255, 255, 255], 0.45), 0.12));
-  }
+export function applyMd3Theme(seed, mode = 'dark') {
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v * (1 - t) + b[i] * t));
+  const css = (c, a = 1) => `rgb(${c.join(' ')} / ${a})`;
+  const lum = (c) =>
+    c
+      .map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const s = hex(seed),
+    L = mode === 'light',
+    W = [255, 255, 255],
+    K = [0, 0, 0];
+  const acc = L ? s : mix(s, W, 0.45);
+  let ink = acc;
+  if (L) while (1.05 / (lum(ink) + 0.05) < 4.6) ink = mix(ink, K, 0.08);
+  const v = L
+    ? {
+        bg: css(mix(s, [240, 240, 242], 0.96)),
+        surface: css(mix(s, [253, 253, 254], 0.98)),
+        raised: css(mix(s, [232, 232, 236], 0.95)),
+        field: '#fff',
+        segon: '#fff',
+        ink: '#1a191d',
+        ink2: '#5b5862',
+        line: css(K, 0.09),
+        line2: css(K, 0.17),
+        warn: '#a85a00',
+        warnbg: '#fff0d6',
+      }
+    : {
+        bg: css(mix(s, [15, 15, 17], 0.97)),
+        surface: css(mix(s, [24, 24, 27], 0.96)),
+        raised: css(mix(s, [37, 37, 41], 0.95)),
+        field: css(mix(s, [18, 18, 20], 0.97)),
+        segon: css(mix(s, [64, 64, 70], 0.92)),
+        ink: '#eeecf1',
+        ink2: '#a9a5b1',
+        line: css(W, 0.08),
+        line2: css(W, 0.16),
+        warn: '#ffb454',
+        warnbg: '#3a2d18',
+      };
+  Object.assign(v, {
+    accent: css(acc),
+    'accent-ink': css(ink),
+    'accent-stage': css(mix(s, W, 0.5)),
+    'on-accent': lum(acc) > 0.2 ? '#17161a' : '#fff',
+    sel: css(acc, L ? 0.14 : 0.2),
+  });
+  for (const k in v) document.documentElement.style.setProperty('--' + k, v[k]);
+  document.documentElement.style.colorScheme = mode;
 }
