@@ -1,0 +1,151 @@
+name: Windows desktop
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'New release tag (e.g. v1.2.3). Leave empty to build only.'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  build:
+    if: github.event.deleted != true
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      artifact: ${{ steps.package.outputs.name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Prepare packaging environment
+        run: |
+          python -m venv build/packenv
+          ./build/packenv/Scripts/python.exe -m pip install -r requirements-build.txt
+
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup override set stable
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/mania-convert/Cargo.lock') }}
+      - name: Build converter for integration tests
+        run: cargo build --locked --release --manifest-path native/mania-convert/Cargo.toml --target-dir build/native
+
+      - name: Run unit tests
+        run: ./build/packenv/Scripts/python.exe -m unittest discover -s tests
+      - name: Check translations
+        run: node tests/check_i18n.mjs
+
+      - name: Verify and extract FFmpeg
+        run: |
+          $url = 'https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/ffmpeg-8.0.1-essentials_build.zip'
+          curl.exe -fsSL --retry 3 $url -o build/ffmpeg.zip
+          $expected = 'e2aaeaa0fdbc397d4794828086424d4aaa2102cef1fb6874f6ffd29c0b88b673'
+          if ($LASTEXITCODE -or (Get-FileHash build/ffmpeg.zip -Algorithm SHA256).Hash -ne $expected) {
+            throw 'FFmpeg download or SHA-256 verification failed'
+          }
+          Expand-Archive build/ffmpeg.zip -DestinationPath build/ffmpeg
+
+      - name: Ensure WebView2 runtime is available
+        run: |
+          $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          if (!(Test-Path "HKLM:\SOFTWARE\WOW6432Node\$client") -and !(Test-Path "HKCU:\SOFTWARE\$client")) {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile build/webview2.exe
+            $signature = Get-AuthenticodeSignature build/webview2.exe
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {
+              throw 'Invalid WebView2 installer signature'
+            }
+            $installer = Start-Process ./build/webview2.exe -ArgumentList '/silent','/install' -WindowStyle Hidden -Wait -PassThru
+            if ($installer.ExitCode) { throw 'WebView2 installation failed' }
+          }
+
+      # build.ps1 waits for the packaged --smoke-test and throws on nonzero exit.
+      - name: Package and smoke-test desktop
+        env:
+          VERSION: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'dev' }}
+          MANUAL_TAG: ${{ inputs.tag }}
+        run: |
+          if ($env:MANUAL_TAG -and $env:MANUAL_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') {
+            throw 'Enter a version tag such as v1.2.3 or v1.2.3-rc.1'
+          }
+          ./build.ps1 -SkipInstall -Version $env:VERSION -FFmpeg ./build/ffmpeg/ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe
+
+      - name: Prepare download and checksum
+        id: package
+        run: |
+          $name = "OMReplayRenderer-$($env:GITHUB_SHA.Substring(0, 8))"
+          Copy-Item dist/OMReplayRenderer.exe "dist/$name.exe"
+          $hash = (Get-FileHash "dist/$name.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name.exe" | Set-Content dist/SHA256SUMS -Encoding ascii
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            dist/${{ steps.package.outputs.name }}.exe
+            dist/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    needs: build
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+      - name: Create draft with verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          EXE: ${{ needs.build.outputs.artifact }}.exe
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # A pre-existing tag could point to a different commit than the selected ref.
+            git check-ref-format "refs/tags/$TAG"
+            refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+            if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+              echo "Manual releases require a new tag" >&2
+              exit 1
+            fi
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --generate-notes --title "$TAG" "$EXE" SHA256SUMS

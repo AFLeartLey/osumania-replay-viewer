@@ -1,7 +1,8 @@
 param(
     [string]$Python = "python",
     [string]$FFmpeg = "",
-    [switch]$SkipInstall
+    [switch]$SkipInstall,
+    [string]$Version = "dev"
 )
 $ErrorActionPreference = "Stop"
 Push-Location $PSScriptRoot
@@ -21,7 +22,7 @@ try {
         if ($LASTEXITCODE) { throw "Cannot create build environment" }
     }
     if (-not $SkipInstall) {
-        & $Runner -m pip install -r requirements.txt "pyinstaller==6.22.3" "pywebview==6.2.1"
+        & $Runner -m pip install -r requirements-build.txt
         if ($LASTEXITCODE) { throw "Dependency installation failed" }
     }
     $Converter = "$PSScriptRoot/build/native/release/mania-convert.exe"
@@ -31,7 +32,9 @@ try {
     } elseif (-not (Test-Path -LiteralPath $Converter)) {
         throw "Build mania-convert with Cargo first. See BUILD.md."
     }
+    [IO.File]::WriteAllText("$PSScriptRoot/build/version.txt", $Version)
     $Options = @(
+        "--add-data", "$PSScriptRoot/build/version.txt;om_renderer",
         "--add-binary", "$Converter;.",
         "--add-data", "$PSScriptRoot/native/mania-convert/NOTICES.txt;mania-convert-licenses",
         "--onefile", "--windowed", "--noconfirm", "--noupx", "--name", "OMReplayRenderer",

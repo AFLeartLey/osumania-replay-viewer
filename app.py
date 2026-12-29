@@ -82,8 +82,20 @@ def _desktop(app, host: str, port: int, url: str, smoke_test: bool) -> None:
 
         def check_window():
             try:
-                if window.events.loaded.wait(30) and window.evaluate_js("!!document.querySelector('#btnStartRender')"):
-                    passed.set()
+                # Loading the demo enables the tab. Opening it mounts the export button.
+                probe = """(() => {
+                    const tab = document.querySelector('#app:not([inert]) button[data-tab=export]:enabled[aria-selected]');
+                    if (!tab) return false;
+                    if (tab.getAttribute('aria-selected') !== 'true') tab.click();
+                    return !!document.querySelector('button[data-act=go]');
+                })()"""
+                deadline = time.monotonic() + 30
+                if window.events.loaded.wait(30):
+                    while time.monotonic() < deadline:
+                        if window.evaluate_js(probe):
+                            passed.set()
+                            break
+                        time.sleep(.1)
             finally:
                 window.destroy()
 

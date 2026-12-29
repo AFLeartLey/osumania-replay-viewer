@@ -76,7 +76,7 @@
 
 ### Windows 桌面版
 
-仓库不包含打包好的程序。按 [BUILD.md](BUILD.md) 运行 `build.ps1` 生成 `dist/OMReplayRenderer.exe`，然后双击运行。单文件包含 Python、FFmpeg、转谱工具和七个内置插件。需要 Microsoft Edge WebView2 运行时与 .NET Framework 4.6.2 或更高版本。关闭窗口会退出本地服务，请等导出完成。自检和日志位置也见 BUILD.md。
+从 [GitHub Releases](https://github.com/AFLeartLey/osumania-replay-viewer/releases) 下载 `OMReplayRenderer-*.exe`，双击运行。也可以按 [BUILD.md](BUILD.md) 自行构建。单文件包含 Python、FFmpeg、转谱工具和七个内置插件。需要 Microsoft Edge WebView2 运行时与 .NET Framework 4.6.2 或更高版本。关闭窗口会退出本地服务，请等导出完成。自检和日志位置也见 BUILD.md。
 
 ### 源码运行
 
