@@ -38,6 +38,7 @@ try {
         "--add-binary", "$Converter;.",
         "--add-data", "$PSScriptRoot/native/mania-convert/NOTICES.txt;mania-convert-licenses",
         "--onefile", "--windowed", "--noconfirm", "--noupx", "--name", "OMReplayRenderer",
+        "--icon", "$PSScriptRoot/assets/icon.ico",
         "--specpath", "build", "--workpath", "build/pyinstaller",
         "--add-binary", "$FFmpeg;.", "--add-data", "$PSScriptRoot/web;web",
         "--hidden-import", "webview.platforms.winforms", "--hidden-import", "webview.platforms.edgechromium"

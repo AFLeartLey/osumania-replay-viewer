@@ -22,6 +22,8 @@ cargo build --locked --release --manifest-path native/mania-convert/Cargo.toml -
 
 构建脚本只打包列出的内置插件，避免携带个人导入的插件。发布前请保留所用 FFmpeg 版本的构建信息、许可证和对应源码获取方式，并核对第三方组件的分发要求。
 
+打包脚本和 CI 直接使用 [assets/icon.ico](assets/icon.ico)。修改图标时，在安装了 Pillow 的环境中运行 `python assets/make_icon.py`，可重新生成九种尺寸的 ICO、`web/favicon.png` 和深浅背景预览图 `build/icon-preview.png`。
+
 ## 持续集成与发布（CI / Release）
 
 推送到任意分支、提交或更新拉取请求、推送 `v*` 标签或手动运行时，[Windows desktop](.github/workflows/build.yml) 会在 Windows x64 上构建。工作流使用 Python 3.14 和 `requirements-build.txt`，先按 `Cargo.lock` 编译转谱工具，再运行 Python 单元测试和四种语言的翻译检查。通过后，`build.ps1` 打包并运行 `--smoke-test`。自检失败会中止发布。
