@@ -43,6 +43,12 @@ try {
         "--add-binary", "$FFmpeg;.", "--add-data", "$PSScriptRoot/web;web",
         "--hidden-import", "webview.platforms.winforms", "--hidden-import", "webview.platforms.edgechromium"
     )
+    $Options += @("--add-data", "$PSScriptRoot/LICENSE;.", "--add-data", "$PSScriptRoot/THIRD_PARTY_NOTICES.md;.")
+    $FFmpegRoot = Split-Path (Split-Path $FFmpeg)
+    foreach ($Name in "LICENSE","LICENSE.txt","README.txt") {
+        $Notice = Join-Path $FFmpegRoot $Name
+        if (Test-Path -LiteralPath $Notice -PathType Leaf) { $Options += @("--add-data", "$Notice;ffmpeg-licenses") }
+    }
     foreach ($Plugin in "hit-error-scatter","judgement-stats","key-visualizer","map-analyser","mod-display","pp-counter","ur-display") {
         $Options += @("--add-data", "$PSScriptRoot/plugins/$Plugin;plugins/$Plugin")
     }

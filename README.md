@@ -229,4 +229,4 @@ Choose mod combinations present in the index to avoid `No matching replays`. Rep
 
 ## License
 
-There is currently no project-wide `LICENSE` file in the repository root. The [MIT license](web/vendor/mania-patterns/LICENSE) for the bundled ManiaMapAnalyser module applies to that module only.
+This project is licensed under [GPL-3.0](LICENSE). Bundled third-party components, including FFmpeg and ManiaMapAnalyser, keep their own licenses. See [third-party notices](THIRD_PARTY_NOTICES.md).

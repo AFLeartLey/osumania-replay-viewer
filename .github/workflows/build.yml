@@ -106,6 +106,7 @@ jobs:
           Copy-Item dist/OMReplayRenderer.exe "dist/$name.exe"
           $hash = (Get-FileHash "dist/$name.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $name.exe" | Set-Content dist/SHA256SUMS -Encoding ascii
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md dist/
           "name=$name" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@v6
@@ -114,6 +115,8 @@ jobs:
           path: |
             dist/${{ steps.package.outputs.name }}.exe
             dist/SHA256SUMS
+            dist/LICENSE
+            dist/THIRD_PARTY_NOTICES.md
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -148,4 +151,4 @@ jobs:
             fi
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --draft --generate-notes --title "$TAG" "$EXE" SHA256SUMS
+            --draft --generate-notes --title "$TAG" "$EXE" SHA256SUMS LICENSE THIRD_PARTY_NOTICES.md

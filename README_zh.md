@@ -229,4 +229,4 @@ docs/images/              README 界面截图，英文版见 en/
 
 ## 许可证
 
-仓库根目录目前没有项目级 `LICENSE` 文件。随附的 ManiaMapAnalyser 模块采用 [MIT 许可证](web/vendor/mania-patterns/LICENSE)，该许可仅适用于对应模块。
+本项目采用 [GPL-3.0](LICENSE) 许可证。随附的第三方组件（包括 FFmpeg 和 ManiaMapAnalyser）沿用各自的许可证，详见[第三方组件声明](THIRD_PARTY_NOTICES.md)。
